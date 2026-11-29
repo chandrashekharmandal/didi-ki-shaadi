@@ -64,7 +64,7 @@ const glow = (c, e, base = .6) => { const m = new THREE.MeshStandardMaterial({ c
 const M = {
   white: std(0xffffff, .85), ivory: std(0xf7f0e1, .7), gold: std(0xd4af37, .3, .85), silver: std(0xdfe2e6, .2, .9),
   dark: std(0x1c1c22, .45, .2), trunk: std(0x6b4a2f, .95), gloss: std(0xffffff, .12, .15),
-  bulb: glow(0xfff1c8, 0xffbf5e, .5), pinkGlow: glow(0xff6fae, 0xff3d9a, .8), cyanGlow: glow(0x9ff3ff, 0x31d6ff, .8),
+  bulb: glow(0xfff1c8, 0xffbf5e, .5), fairy: glow(0x4b7d36, 0xffc46b, 0), pinkGlow: glow(0xff6fae, 0xff3d9a, .8), cyanGlow: glow(0x9ff3ff, 0x31d6ff, .8),
 };
 
 /* ---------- per-item build context: instanced batches ---------- */
@@ -77,7 +77,7 @@ const BATCHES = [
   ['floor', uBox, M.white, false], ['box', uBox, M.white, true], ['ivory', uBox, M.ivory, true], ['goldBox', uBox, M.gold, true],
   ['darkBox', uBox, M.dark, true], ['tile', uBox, M.gloss, false], ['cyl', uCyl, M.white, true], ['goldCyl', uCyl, M.gold, true],
   ['darkCyl', uCyl, M.dark, true], ['silverCyl', uCyl, M.silver, true], ['trunk', uCyl, M.trunk, true], ['sph', uSph, M.white, true],
-  ['bulb', uSph, M.bulb, false], ['person', uPerson, M.white, true],
+  ['bulb', uSph, M.bulb, false], ['person', uPerson, M.white, true], ['head', uSph, M.white, true], ['fairy', uSph, M.fairy, false],
 ];
 let cur = null, B = null, S = null;
 function beginBuild(group, id) {
@@ -97,10 +97,13 @@ function endBuild() {
       if (colored) im.setColorAt(i, col.set(it[7] ?? 0xffffff));
     });
     im.castShadow = b.cast; im.receiveShadow = true; im.frustumCulled = false;
+    if (k === 'person' || k === 'head') { im.userData.people = true; im.visible = peopleOn; }
+    if (k === 'pool') { im.userData.night = true; im.visible = night; im.raycast = () => {}; im.renderOrder = 2; im.receiveShadow = false; }
     cur.add(im);
   }
   const stats = S; cur = B = S = null; return stats;
 }
+const pool = (x, z, r, c = 0xffb45a) => put('pool', x, .27, z, 0, r * 2, 1, r * 2, c);
 const put = (k, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, c = null) => B[k].items.push([x, y, z, ry, sx, sy, sz, c]);
 const rect = (x0, x1, d0, d1, h, c) => put('floor', (x0 + x1) / 2, 0, D((d0 + d1) / 2), 0, x1 - x0, h, d1 - d0, c);
 function mesh(geo, mat, x, y, z) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; cur.add(m); return m; }
@@ -113,14 +116,14 @@ const OUTFITS = [0xc2185b, 0xe91e63, 0xff8f00, 0xffc107, 0x8e24aa, 0x00897b, 0x1
 const SKIN = [0x8d5524, 0xa0693d, 0xc68642, 0xb07a4f, 0x7a4a2a];
 function person(x, z, c = pick(OUTFITS), h = rr(5.1, 5.9), y = 0) {
   put('person', x, y, z, 0, .72, h - .95, .58, c);
-  put('sph', x, y + h - .47, z, 0, .4, .48, .4, pick(SKIN));
-  put('sph', x, y + h - .32, z + .06, 0, .41, .3, .41, 0x1d1410);
+  put('head', x, y + h - .47, z, 0, .4, .48, .4, pick(SKIN));
+  put('head', x, y + h - .32, z + .06, 0, .41, .3, .41, 0x1d1410);
   S.people++;
 }
 function seated(x, z) {
   put('person', x, 1.55, z, 0, .7, 2.5, .56, pick(OUTFITS));
-  put('sph', x, 4.5, z, 0, .4, .47, .4, pick(SKIN));
-  put('sph', x, 4.64, z + .06, 0, .41, .3, .41, 0x1d1410);
+  put('head', x, 4.5, z, 0, .4, .47, .4, pick(SKIN));
+  put('head', x, 4.64, z + .06, 0, .41, .3, .41, 0x1d1410);
   S.people++;
 }
 function flowers(x, y, z, r, n, pal = FLOWERS, size = .38) {
@@ -128,7 +131,9 @@ function flowers(x, y, z, r, n, pal = FLOWERS, size = .38) {
 }
 function marigold(x, yTop, z, len) { for (let y = yTop, i = 0; y > yTop - len; y -= .42, i++) put('sph', x, y, z, 0, .22, .22, .22, MARIGOLD[i % 3]); }
 function urn(x, z, h = 3.2, fr = 1.3) { put('goldCyl', x, 0, z, 0, .7, h, .7); put('goldCyl', x, h, z, 0, 1, .3, 1); flowers(x, h + .6, z, fr, 26); }
-function tree(x, z, s = 1) { put('trunk', x, 0, z, 0, .7 * s, 9 * s, .7 * s); const g = [0x3e6e2f, 0x4b7d36, 0x36612a, 0x5a8a3f]; for (let i = 0; i < 4; i++) put('sph', x + rr(-2, 2) * s, (9 + rr(0, 5)) * s, z + rr(-2, 2) * s, 0, rr(4, 5.5) * s, rr(3.6, 5) * s, rr(4, 5.5) * s, pick(g)); }
+function tree(x, z, s = 1) { put('trunk', x, 0, z, 0, .7 * s, 9 * s, .7 * s); const g = [0x3e6e2f, 0x4b7d36, 0x36612a, 0x5a8a3f]; for (let i = 0; i < 4; i++) put('sph', x + rr(-2, 2) * s, (9 + rr(0, 5)) * s, z + rr(-2, 2) * s, 0, rr(4, 5.5) * s, rr(3.6, 5) * s, rr(4, 5.5) * s, pick(g));
+  for (let i = 0; i < 14; i++) { const a = rand() * 6.283, e = rr(-.5, 1.1), R = 5.6 * s; put('fairy', x + Math.cos(a) * Math.cos(e) * R, 11.5 * s + Math.sin(e) * R * .8, z + Math.sin(a) * Math.cos(e) * R, 0, .16, .16, .16); }
+  pool(x, z, 4 * s, 0xffa040); }
 
 /* ---------- labels, dimensions, lights ---------- */
 function label(text, sub, x, y, z, cls = 'lbl') {
@@ -145,6 +150,8 @@ function dim(ax, ad, bx, bd, y, text) {
   label(text, '', (ax + bx) / 2, y + .5, D((ad + bd) / 2), 'dim');
 }
 let night = false;
+let peopleOn = true;
+try { peopleOn = localStorage.getItem('dks-people') !== '0'; } catch {}
 function nl(color, intensity, x, y, z, dist = 70) { const l = new THREE.PointLight(color, intensity, dist, 2); l.position.set(x, y, z); l.userData.night = true; l.visible = night; cur.add(l); }
 function catenary(xA, zA, xB, zB, yTop, sag, step = 2) {
   const n = Math.max(2, Math.round(Math.hypot(xB - xA, zB - zA) / step)), pts = [];
@@ -177,6 +184,51 @@ const ledTex = canvasTex(640, 400, (g, w, h) => {
   g.font = '34px sans-serif'; g.fillStyle = '#fff'; g.fillText("LET'S DANCE", w / 2, h / 2 + 70);
 });
 const ledMat = new THREE.MeshBasicMaterial({ map: ledTex, toneMapped: false });
+const poolTex = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,255,.85)'); gr.addColorStop(.35, 'rgba(255,255,255,.4)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+const uPool = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); SHARED.add(uPool);
+BATCHES.push(['pool', uPool, new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: .13, blending: THREE.AdditiveBlending, depthWrite: false }), false]);
+// dance floors
+const ledCanvas = document.createElement('canvas'); ledCanvas.width = ledCanvas.height = 160;
+const ledCtx = ledCanvas.getContext('2d');
+const ledFloorTex = new THREE.CanvasTexture(ledCanvas); ledFloorTex.colorSpace = THREE.SRGBColorSpace; ledFloorTex.wrapS = ledFloorTex.wrapT = THREE.RepeatWrapping; ledFloorTex.anisotropy = 8;
+function drawLedFloor(t) {
+  ledCtx.fillStyle = '#0b0710'; ledCtx.fillRect(0, 0, 160, 160);
+  for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) {
+    const r = Math.hypot(i - 4.5, j - 4.5), w = Math.sin(r * 1.1 - t * 3.2) * .5 + .5, w2 = Math.sin(i * .7 + j * .4 + t * 1.7) * .5 + .5;
+    const hue = (300 + 60 * Math.sin(t * .4 + r * .35) + 50 * w2) % 360;
+    ledCtx.fillStyle = `hsl(${hue.toFixed(0)},95%,${(16 + 54 * w).toFixed(0)}%)`; ledCtx.fillRect(i * 16 + 1.5, j * 16 + 1.5, 13, 13);
+  }
+  ledFloorTex.needsUpdate = true;
+}
+drawLedFloor(0);
+const goldFloorTex = canvasTex(1024, 1024, (g, w) => {
+  g.fillStyle = '#0d0b0c'; g.fillRect(0, 0, w, w); g.strokeStyle = '#d4af37'; g.fillStyle = '#d4af37';
+  g.lineWidth = 10; g.strokeRect(24, 24, w - 48, w - 48); g.lineWidth = 4; g.strokeRect(52, 52, w - 104, w - 104);
+  g.translate(w / 2, w / 2);
+  for (const [r, lw] of [[330, 6], [300, 3], [190, 5], [80, 4]]) { g.lineWidth = lw; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); }
+  for (let i = 0; i < 16; i++) { g.save(); g.rotate(i * Math.PI / 8); g.beginPath(); g.ellipse(0, -245, 26, 52, 0, 0, 7); g.lineWidth = 4; g.stroke(); g.beginPath(); g.ellipse(0, -135, 14, 40, 0, 0, 7); g.fill(); g.restore(); }
+  for (let i = 0; i < 8; i++) { g.save(); g.rotate(i * Math.PI / 4); g.beginPath(); g.moveTo(0, -330); g.lineTo(0, -470); g.lineWidth = 3; g.stroke(); g.restore(); }
+  for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.beginPath(); g.arc(x * 400, y * 400, 40, 0, 7); g.lineWidth = 4; g.stroke(); g.beginPath(); g.arc(x * 400, y * 400, 12, 0, 7); g.fill(); }
+});
+const whiteFloorTex = canvasTex(1024, 1024, (g, w) => {
+  g.fillStyle = '#f5f1ea'; g.fillRect(0, 0, w, w);
+  g.strokeStyle = 'rgba(150,140,130,.25)'; g.lineWidth = 1.5;
+  for (let i = 0; i < 40; i++) { g.beginPath(); let x = rand() * w, y = rand() * w; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += rr(-90, 90); y += rr(-40, 90); g.lineTo(x, y); } g.stroke(); }
+  g.strokeStyle = '#c9a24a'; g.lineWidth = 3;
+  for (let k = -w; k < 2 * w; k += 128) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + w, w); g.stroke(); g.beginPath(); g.moveTo(k, w); g.lineTo(k + w, 0); g.stroke(); }
+  g.lineWidth = 12; g.strokeRect(20, 20, w - 40, w - 40);
+  g.translate(w / 2, w / 2); g.fillStyle = '#f5f1ea'; g.beginPath(); g.arc(0, 0, 230, 0, 7); g.fill();
+  g.strokeStyle = '#c9a24a'; for (const r of [230, 200, 120]) { g.lineWidth = r === 200 ? 3 : 8; g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); }
+  for (let i = 0; i < 12; i++) { g.save(); g.rotate(i * Math.PI / 6); g.beginPath(); g.ellipse(0, -160, 18, 38, 0, 0, 7); g.lineWidth = 4; g.stroke(); g.restore(); }
+});
+const FLOOR_MATS = {
+  led: new THREE.MeshBasicMaterial({ map: ledFloorTex, toneMapped: false }),
+  gold: std(0xffffff, .14, .35, { map: goldFloorTex }),
+  white: std(0xffffff, .1, .08, { map: whiteFloorTex }),
+};
+FLOOR_MATS.led.color.setScalar(.6);
+const moon = new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff1d0, fog: false, toneMapped: false }));
+moon.material.color.multiplyScalar(1.6); moon.position.set(-700, 520, -1300); moon.visible = false;
 const signMat = std(0xffffff, .5, 0, { map: signTex });
 const monoMat = std(0xffffff, .35, .5, { map: monoTex, transparent: true });
 
@@ -190,7 +242,7 @@ scene.add(new THREE.Mesh(new THREE.SphereGeometry(2500, 32, 16), new THREE.Shade
 const sp = [];
 for (let i = 0; i < 1800; i++) { const a = rand() * 6.283, e = rr(.08, 1.5); sp.push(Math.cos(a) * Math.cos(e) * 2000, Math.sin(e) * 2000, Math.sin(a) * Math.cos(e) * 2000); }
 const stars = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)), new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false }));
-stars.visible = false; scene.add(stars);
+stars.visible = false; scene.add(stars, moon);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), std(0xffffff, 1, 0, { map: grassTex }));
 ground.rotation.x = -Math.PI / 2; ground.position.z = D(100); ground.receiveShadow = true; scene.add(ground);
 const hemi = new THREE.HemisphereLight(0xe8f2ff, 0x5a7040, .55); scene.add(hemi);
@@ -226,6 +278,7 @@ function table4(cx, cz, occupancy = .55) {
     diningChair(cx + dx, cz + dz, ry);
     if (rand() < occupancy) seated(cx + dx * .97, cz + dz * .97);
   }
+  pool(cx, cz, 4.2, 0xffb45a);
   S.tables++; S.seats += 4;
 }
 function chandelier(x, y, z, s = 1) {
@@ -250,7 +303,7 @@ function counterBuild(len, name) {
   for (const lz of [-len / 4, len / 4]) person(2.2, lz, 0xffffff, 5.7);
   for (let q = 0; q < 3; q++) person(rr(-5.8, -4.2), rr(-len / 2 + 1, len / 2 - 1));
   label(name, 'buffet counter', 0, 13, 0);
-  nl(0xffc98a, 260, 0, 9, 0, 30);
+  nl(0xffc98a, 260, 0, 9, 0, 30); pool(-3, 0, len * .55, 0xffc27a);
   S.counters++;
 }
 
@@ -259,7 +312,11 @@ const TYPES = {
   site: {
     name: 'Site boundary', icon: '🗺️', locked: true, anchor: [0, 0], params: {},
     build() {
-      const hedge = (x0, x1, d0, d1) => put('box', (x0 + x1) / 2, 0, D((d0 + d1) / 2), 0, Math.max(x1 - x0, 2.5), 3.6, Math.max(d1 - d0, 2.5), 0x3f6b35);
+      const hedge = (x0, x1, d0, d1) => {
+        put('box', (x0 + x1) / 2, 0, D((d0 + d1) / 2), 0, Math.max(x1 - x0, 2.5), 3.6, Math.max(d1 - d0, 2.5), 0x3f6b35);
+        const len = Math.max(x1 - x0, d1 - d0);
+        for (let s = 0; s <= len; s += 2.2) { const k = s / len, side = (Math.round(s / 2.2) % 2 ? 1 : -1) * 1.3; put('fairy', x0 + (x1 - x0) * k + (x1 === x0 ? side : 0), rr(2.4, 3.7), D(d0 + (d1 - d0) * k + (d1 === d0 ? side : 0)), 0, .14, .14, .14); }
+      };
       hedge(-70, -11, 0, 0); hedge(11, 70, 0, 0); hedge(-70, 55, SITE_DEPTH, SITE_DEPTH);
       hedge(-71.3, -71.3, 0, SITE_DEPTH); hedge(71.3, 71.3, 0, SITE_DEPTH);
       for (let x = -68; x < 70; x += 4.5) if (Math.abs(x) > 12) flowers(x, 3.7, D(0), .9, 3);
@@ -269,12 +326,12 @@ const TYPES = {
       for (let x = -80; x < 85; x += 18) if (Math.abs(x) > 26) tree(x, D(-26), rr(.8, 1.1));
       rect(-70, 70, 0, 10, .1, 0xd9c9a7); label('Frontage strip', '10 ft', -45, 3, D(5));
       rect(-70, 70, 10, 30, .13, 0xdcc9a3);
-      for (let x = -64; x < 68; x += 12) for (const d of [11.5, 28.5]) { if (d > 20 && x > 30) continue; put('darkCyl', x, 0, D(d), 0, .22, 9, .22); put('goldBox', x, 9, D(d), 0, .9, .25, .9); put('bulb', x, 9.6, D(d), 0, .55, .75, .55); }
+      for (let x = -64; x < 68; x += 12) for (const d of [11.5, 28.5]) { if (d > 20 && x > 30) continue; put('darkCyl', x, 0, D(d), 0, .22, 9, .22); put('goldBox', x, 9, D(d), 0, .9, .25, .9); put('bulb', x, 9.6, D(d), 0, .55, .75, .55); pool(x, D(d), 6); }
       for (const x of [-40, -20, 20]) urn(x, D(20), 2.6, 1.1);
       for (let i = 0; i < 14; i++) person(rr(-60, 28), D(rr(12, 28)));
       label('Entry promenade', '20 ft · main cross-aisle & fire access', -30, 4, D(20));
       rect(-70, -50.3, 100, 170, .12, 0xdcc9a3);
-      for (let d = 104; d < 170; d += 10) { put('darkCyl', -60, 0, D(d), 0, .25, 2.6, .25); put('bulb', -60, 2.8, D(d), 0, .35, .35, .35); }
+      for (let d = 104; d < 170; d += 10) { put('darkCyl', -60, 0, D(d), 0, .25, 2.6, .25); put('bulb', -60, 2.8, D(d), 0, .35, .35, .35); pool(-60, D(d), 3.5); }
       label('Guest walkway', '20 ft side margin', -60, 3, D(135));
       rect(56, 70, 100, 176, .12, 0xb5aa93);
       rect(-70, 70, 170, SITE_DEPTH, .1, 0xcfc3a6); label('Back strip', '30 ft', -48, 4, D(176));
@@ -301,7 +358,7 @@ const TYPES = {
       mesh(new THREE.PlaneGeometry(14, 3.5), signMat, 0, 22, 1.9).castShadow = false;
       urn(-16, D(-4), 4, 1.6); urn(16, D(-4), 4, 1.6);
       for (let d = -28; d < 0; d += 4) for (const x of [-9.5, 9.5]) { put('darkCyl', x, 0, D(d), 0, .22, 3, .22); put('bulb', x, 3.3, D(d), 0, .45, .55, .45); }
-      nl(0xffc27a, 500, 0, 14, D(-6), 50);
+      nl(0xffc27a, 500, 0, 14, D(-6), 50); pool(0, D(-3), 15); for (let d = -28; d < 0; d += 4) for (const x of [-9.5, 9.5]) pool(x, D(d), 2.6);
       label('Main entrance gate', '20 ft clear opening', 0, 31, 0);
       for (let i = 0; i < 8; i++) person(rr(-7, 7), D(rr(-22, 8)));
     }
@@ -376,14 +433,15 @@ const TYPES = {
         mesh(new THREE.TorusGeometry(3.4, .25, 8, 40, Math.PI), M.gold, x - 1.6, SH + 5.4, z).rotation.y = Math.PI / 2;
         flowers(x - 1.6, SH + 8.6, z, 1.2, 16); }
       person(-52.5, D(SDC - 2), 0xb71c1c, 5.3, SH); person(-52.5, D(SDC + 2), 0xf1e3bf, 5.9, SH);
-      put('sph', -52.5, SH + 5.55, D(SDC + 2), 0, .46, .32, .46, 0xc62828);
+      put('head', -52.5, SH + 5.55, D(SDC + 2), 0, .46, .32, .46, 0xc62828);
       person(-55, D(SD0 + 3), pick(OUTFITS), 5.5, SH); person(-55, D(SD1 - 3), pick(OUTFITS), 5.5, SH);
-      for (const [dd, c] of [[-2, 0xffffff], [2, 0xd32f2f]]) mesh(new THREE.TorusGeometry(.75, .12, 8, 24), std(c, .8), -52.5, SH + 3.9, D(SDC + dd)).rotation.x = Math.PI / 2 - .35;
+      for (const [dd, c] of [[-2, 0xffffff], [2, 0xd32f2f]]) { const g = mesh(new THREE.TorusGeometry(.75, .12, 8, 24), std(c, .8), -52.5, SH + 3.9, D(SDC + dd)); g.rotation.x = Math.PI / 2 - .35; g.userData.people = true; g.visible = peopleOn; }
+      pool(-36, D(SDC), 16, 0xffc27a); put('pool', -56, SH + .12, D(SDC), 0, 22, 1, 22, 0xffb070);
       label('Varmala stage', '24 × 16 ft · 4 ft high · faces the guests', -56, 27, D(SDC));
       label('Bride & groom seating', '', -60, SH + 10, D(SDC + 6));
       dim(SX1 + .3, SD0, SX1 + .3, SD1, SH + .5, '24 ft');
       dim(SX0, SD0 - 2, SX1, SD0 - 2, SH + .5, '16 ft');
-      nl(0xffe2b0, 1100, -52, TOP - 1, D(SDC), 60); nl(0xffd3a0, 600, -40, 12, D(SD0 - 4), 50); nl(0xffd3a0, 600, -40, 12, D(SD1 + 4), 50);
+      nl(0xffe2b0, 520, -52, TOP - 1, D(SDC), 60); nl(0xffd3a0, 320, -40, 12, D(SD0 - 4), 50); nl(0xffd3a0, 320, -40, 12, D(SD1 + 4), 50);
     }
   },
 
@@ -401,7 +459,7 @@ const TYPES = {
       }
       for (let d = -(half + 2.3); d <= half + 2.4; d += 7) {
         for (const x of [x0 - 3.5, x1 + 3.5]) if (!(x > 0 && Math.abs(d) < inner - 1)) { put('goldCyl', x, 0, D(d), 0, .3, 13, .3); flowers(x, 13.3, D(d), .9, 10); }
-        catenary(x0 - 3.5, D(d), x1 + 3.5, D(d), 13, 2.2, 1.5);
+        catenary(x0 - 3.5, D(d), x1 + 3.5, D(d), 13, 2.2, 1.5); pool(0, D(d), 9, 0xffc27a);
       }
       label('Guest seating', `${R * N * 2} chairs · ${R} rows × ${N * 2}`, 0, 9, D(-inner - 6));
       nl(0xffd59a, 420, 0, 15, D(-inner - 5), 45); nl(0xffd59a, 420, 0, 15, D(inner + 5), 45);
@@ -423,41 +481,62 @@ const TYPES = {
         if (placed.some(q => (q[0] - x) ** 2 + (q[1] - d) ** 2 < 3.8)) continue;
         placed.push([x, d]); person(x, D(d));
       }
-      nl(0xffcf8a, 300, 0, 12, 0, 45);
+      nl(0xffcf8a, 300, 0, 12, 0, 45); pool(0, 0, Math.max(w, L) * .45, 0xffc27a);
       label('Standing / viewing', `≈${p.guests} guests · ${w} × ${L} ft · ${(w * L / p.guests).toFixed(0)} sq ft each`, 0, 9, D(L * .22));
       S.standing += p.guests;
     }
   },
 
   dj: {
-    name: 'DJ & dance floor', icon: '🎧', anchor: [-58, 87.5], params: {},
-    build() {
-      const JX0 = -68, JX1 = -48, JD0 = 77.5, JD1 = 97.5, JCX = -58, JCD = 87.5;
-      put('darkBox', JCX, 0, D(JCD), 0, 20.6, .45, 20.6);
-      for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) put('tile', JX0 + 1 + i * 2, .45, D(JD0 + 1 + j * 2), 0, 1.94, .1, 1.94, (i + j) % 2 ? 0xf2e7d2 : 0x1d1b22);
-      for (const [x, z, sx, sz] of [[JCX, D(JD0), 20, .2], [JCX, D(JD1), 20, .2], [JX0, D(JCD), .2, 20], [JX1, D(JCD), .2, 20]]) mesh(new THREE.BoxGeometry(sx, .12, sz), M.cyanGlow, x, .6, z);
-      put('darkBox', -65.6, .55, D(JCD), 0, 3, 3.5, 8.5);
-      mesh(new THREE.BoxGeometry(.06, 2.2, 8), M.pinkGlow, -64.05, 2.2, D(JCD));
-      put('darkCyl', -65.6, 4.05, D(JCD - 2), 0, .6, .12, .6); put('darkCyl', -65.6, 4.05, D(JCD + 2), 0, .6, .12, .6); put('darkBox', -65.6, 4.05, D(JCD), 0, 1.2, .2, 1.4);
-      person(-67.3, D(JCD), 0x111111, 5.9, .55);
-      for (const d of [JD0 + 3, JD1 - 3]) {
-        put('darkBox', -67.9, .45, D(d), 0, .5, 3.5, .4); put('darkBox', -67.9, 3.9, D(d), 0, .5, 4.6, 6.6);
-        const sc = mesh(new THREE.PlaneGeometry(6.2, 4.2), ledMat, -67.6, 6.2, D(d)); sc.rotation.y = Math.PI / 2; sc.castShadow = false;
+    name: 'DJ & dance floor', icon: '🎧', anchor: [0, 0],
+    params: {
+      style: { label: 'Dance floor style', type: 'select', def: 'led', options: [['led', 'LED pixel floor (animated)'], ['gold', 'Black & gold mandala'], ['white', 'White marble & gold'], ['checker', 'Classic checkerboard']] },
+      w: { label: 'Width (ft)', type: 'number', def: 20, min: 12, max: 40 },
+      len: { label: 'Depth (ft)', type: 'number', def: 20, min: 12, max: 40 },
+    },
+    build(p) {
+      const W = p.w, L = p.len, hx = W / 2, hd = L / 2;
+      put('darkBox', 0, 0, 0, 0, W + .6, .45, L + .6);
+      for (const [x, z, sx, sz] of [[0, -hd - .35, W + 1.3, .4], [0, hd + .35, W + 1.3, .4], [-hx - .35, 0, .4, L + .5], [hx + .35, 0, .4, L + .5]]) put('goldBox', x, 0, z, 0, sx, .6, sz);
+      if (p.style === 'checker') {
+        const nx = Math.round(W / 2), nz = Math.round(L / 2), tw = W / nx, tl = L / nz;
+        for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) put('tile', -hx + tw * (i + .5), .45, -hd + tl * (j + .5), 0, tw - .06, .1, tl - .06, (i + j) % 2 ? 0xf2e7d2 : 0x1d1b22);
+      } else {
+        const g = new THREE.PlaneGeometry(W, L).rotateX(-Math.PI / 2);
+        if (p.style === 'led') { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * W / 20, uv.getY(i) * L / 20); }
+        const top = mesh(g, FLOOR_MATS[p.style], 0, .47, 0); top.castShadow = false;
       }
-      for (const d of [JD0 + 1.5, JD1 - 1.5]) { put('darkBox', -46.3, 0, D(d), 0, 2.6, 3, 2.6); put('darkBox', -46.3, 3, D(d), 0, 1.7, 5.2, 1.9); for (let y = 3.8; y < 8; y += 1.3) put('darkCyl', -47.2, y, D(d), Math.PI / 2, .55, .05, .55); }
-      for (const x of [JX0 + .5, JX1 + .5]) for (const d of [JD0 - .5, JD1 + .3]) put('darkBox', x, 0, D(d), 0, .9, 15, .9);
-      for (const d of [JD0 - .5, JD1 + .3]) put('darkBox', JCX, 15, D(d), 0, 20.9, .9, .9);
-      for (const x of [JX0 + .5, JX1 + .5]) put('darkBox', x, 15, D(JCD), 0, .9, .9, 21.7);
+      if (p.style === 'led' || p.style === 'checker') for (const [x, z, sx, sz] of [[0, -hd, W, .2], [0, hd, W, .2], [-hx, 0, .2, L], [hx, 0, .2, L]]) mesh(new THREE.BoxGeometry(sx, .12, sz), M.cyanGlow, x, .62, z);
+      // DJ booth on the left edge, LED screens behind it, speakers on the right
+      const cx = -hx + 2.4;
+      put('darkBox', cx, .55, 0, 0, 3, 3.5, 8.5);
+      mesh(new THREE.BoxGeometry(.06, 2.2, 8), M.pinkGlow, cx + 1.55, 2.2, 0);
+      put('darkCyl', cx, 4.05, -2, 0, .6, .12, .6); put('darkCyl', cx, 4.05, 2, 0, .6, .12, .6); put('darkBox', cx, 4.05, 0, 0, 1.2, .2, 1.4);
+      person(cx - 1.7, 0, 0x111111, 5.9, .55);
+      for (const z of [-hd + 3, hd - 3]) {
+        put('darkBox', -hx + .1, .45, z, 0, .5, 3.5, .4); put('darkBox', -hx + .1, 3.9, z, 0, .5, 4.6, 6.6);
+        const sc = mesh(new THREE.PlaneGeometry(6.2, 4.2), ledMat, -hx + .4, 6.2, z); sc.rotation.y = Math.PI / 2; sc.castShadow = false;
+      }
+      for (const z of [-hd + 1.5, hd - 1.5]) { put('darkBox', hx + 1.7, 0, z, 0, 2.6, 3, 2.6); put('darkBox', hx + 1.7, 3, z, 0, 1.7, 5.2, 1.9); for (let y = 3.8; y < 8; y += 1.3) mesh(new THREE.CylinderGeometry(.55, .55, .05, 18).rotateZ(Math.PI / 2), M.dark, hx + .82, y + .3, z); }
+      // truss with a starlight canopy
+      for (const x of [-hx - .5, hx + .5]) for (const z of [-hd - .5, hd + .5]) put('darkBox', x, 0, z, 0, .9, 15, .9);
+      for (const z of [-hd - .5, hd + .5]) put('darkBox', 0, 15, z, 0, W + 1.9, .9, .9);
+      for (const x of [-hx - .5, hx + .5]) put('darkBox', x, 15, 0, 0, .9, .9, L + 1.9);
+      for (let i = 1; i < 5; i++) { const z = -hd - .5 + i * (L + 1) / 5; catenary(-hx - .5, z, hx + .5, z, 15, 1.4, 1.1); }
+      for (let i = 0; i < 70; i++) put('fairy', rr(-hx, hx), rr(13.6, 14.6), rr(-hd, hd), 0, .1, .1, .1);
       const cols = [0xff3da8, 0x31d6ff, 0xffb347, 0xa66bff, 0x31d6ff, 0xff3da8];
-      [[-64, JD0 - .5], [-58, JD0 - .5], [-52, JD0 - .5], [-64, JD1 + .3], [-58, JD1 + .3], [-52, JD1 + .3]].forEach(([x, d], i) => {
-        put('darkCyl', x, 13.7, D(d), 0, .5, 1.3, .5);
+      [[-hx + 4, -hd - .5], [0, -hd - .5], [hx - 4, -hd - .5], [-hx + 4, hd + .5], [0, hd + .5], [hx - 4, hd + .5]].forEach(([x, z], i) => {
+        put('darkCyl', x, 13.7, z, 0, .5, 1.3, .5);
         const b = new THREE.Mesh(new THREE.ConeGeometry(2.4, 15, 24, 1, true).translate(0, -7.5, 0), new THREE.MeshBasicMaterial({ color: cols[i], transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-        b.position.set(x, 13.7, D(d)); b.visible = night; b.raycast = () => {}; Object.assign(b.userData, { beam: true, night: true, phase: i * 1.1, dir: d < JCD ? -1 : 1 }); cur.add(b);
+        b.position.set(x, 13.7, z); b.visible = night; b.raycast = () => {}; Object.assign(b.userData, { beam: true, night: true, phase: i * 1.1, dir: z > 0 ? -1 : 1 }); cur.add(b);
       });
-      nl(0xff3da8, 380, -62, 11, D(82), 35); nl(0x31d6ff, 380, -54, 11, D(93), 35);
-      for (let i = 0; i < 14; i++) person(rr(JX0 + 5, JX1 - 1.5), D(rr(JD0 + 1.5, JD1 - 1.5)), undefined, undefined, .55);
-      label('DJ & dance floor', '20 × 20 ft · 2 LED screens · speakers · moving heads', JCX, 21, D(JCD));
-      dim(JX0, JD0 - 1.5, JX1, JD0 - 1.5, .6, '20 ft'); dim(JX1 + 3.5, JD0, JX1 + 3.5, JD1, .6, '20 ft');
+      pool(0, 0, Math.max(W, L) * .85, 0xb03a9a);
+      nl(0xff3da8, 380, -hx * .4, 11, -hd * .5, 35); nl(0x31d6ff, 380, hx * .4, 11, hd * .5, 35);
+      const n = Math.round(W * L / 28);
+      for (let i = 0; i < n; i++) person(rr(-hx + 5, hx - 1.5), rr(-hd + 1.5, hd - 1.5), undefined, undefined, .55);
+      const styleName = TYPES.dj.params.style.options.find(o => o[0] === p.style)[1];
+      label('DJ & dance floor', `${W} × ${L} ft · ${styleName}`, 0, 21, 0);
+      dim(-hx, -hd - 1.5, hx, -hd - 1.5, .6, `${W} ft`); dim(hx + 4.5, -hd, hx + 4.5, hd, .6, `${L} ft`);
     }
   },
 
@@ -516,6 +595,7 @@ const TYPES = {
     build(p) {
       put('ivory', 0, .1, 0, 0, p.w, 8, p.len);
       const roof = mesh(new THREE.ConeGeometry(Math.SQRT1_2, 5, 4).rotateY(Math.PI / 4), M.ivory, 0, 10.5, 0); roof.scale.set(p.w * 1.08, 1, p.len * 1.08);
+      pool(0, D(-p.len / 2 - 2), 6);
       label(p.name, '', 0, 15, 0);
     }
   },
@@ -542,7 +622,7 @@ const TYPES = {
 
   urn: { name: 'Flower urn', icon: '💐', anchor: [0, 0], params: {}, build() { urn(0, 0, 3.2, 1.3); } },
   tree: { name: 'Tree', icon: '🌳', anchor: [0, 0], params: { size: { label: 'Size', type: 'number', def: 1, min: .3, max: 2.5, step: .1 } }, build(p) { tree(0, 0, p.size); } },
-  lamp: { name: 'Lamp post', icon: '🏮', anchor: [0, 0], params: {}, build() { put('darkCyl', 0, 0, 0, 0, .22, 9, .22); put('goldBox', 0, 9, 0, 0, .9, .25, .9); put('bulb', 0, 9.6, 0, 0, .55, .75, .55); } },
+  lamp: { name: 'Lamp post', icon: '🏮', anchor: [0, 0], params: {}, build() { put('darkCyl', 0, 0, 0, 0, .22, 9, .22); put('goldBox', 0, 9, 0, 0, .9, .25, .9); put('bulb', 0, 9.6, 0, 0, .55, .75, .55); pool(0, 0, 6); } },
   screen: {
     name: 'LED screen', icon: '📺', anchor: [0, 0], params: {},
     build() { for (const x of [-2.8, 2.8]) put('darkBox', x, 0, 0, 0, .4, 3.5, .5); put('darkBox', 0, 3.5, 0, 0, 6.6, 4.6, .5); mesh(new THREE.PlaneGeometry(6.2, 4.2), ledMat, 0, 5.8, .3).castShadow = false; }
@@ -600,6 +680,7 @@ function fullParams(type, p = {}) {
     let v = p[k] ?? s.def;
     if (s.type === 'number') { v = Number(v); if (!Number.isFinite(v)) v = s.def; v = clamp(v, s.min ?? -1e9, s.max ?? 1e9); if (!s.step) v = Math.round(v); }
     else if (s.type === 'color') v = /^#[0-9a-f]{6}$/i.test(v) ? v : s.def;
+    else if (s.type === 'select') v = s.options.some(o => o[0] === v) ? v : s.def;
     else v = String(v).slice(0, 80);
     out[k] = v;
   }
@@ -692,16 +773,27 @@ function refreshStats() {
 function setNight(on) {
   night = on;
   $('#mode').textContent = on ? '☀️ Day' : '🌙 Night';
-  skyU.top.value.set(on ? 0x05081a : 0x5e9bd6); skyU.bottom.value.set(on ? 0x2a1d3a : 0xf4e7d2);
-  scene.fog.color.set(on ? 0x120e20 : 0xe9e2d4);
-  stars.visible = on;
-  hemi.intensity = on ? .12 : .55; hemi.color.set(on ? 0x6b7aa8 : 0xe8f2ff);
-  sun.intensity = on ? .28 : 2.4; sun.color.set(on ? 0x9fb4ff : 0xfff1dc);
-  scene.environmentIntensity = on ? .06 : .3;
-  glowMats.forEach(m => m.emissiveIntensity = on ? 4.5 : m.userData.day);
+  skyU.top.value.set(on ? 0x060a26 : 0x5e9bd6); skyU.bottom.value.set(on ? 0x4a2a55 : 0xf4e7d2);
+  scene.fog.color.set(on ? 0x1a1230 : 0xe9e2d4); scene.fog.near = on ? 350 : 450;
+  stars.visible = on; moon.visible = on;
+  hemi.intensity = on ? .22 : .55; hemi.color.set(on ? 0x7f8fc8 : 0xe8f2ff); hemi.groundColor.set(on ? 0x3a2a1c : 0x5a7040);
+  sun.intensity = on ? .45 : 2.4; sun.color.set(on ? 0x9fb4ff : 0xfff1dc);
+  sun.position.set(on ? -140 : 130, on ? 190 : 210, on ? D(180) : D(10));
+  scene.environmentIntensity = on ? .05 : .3;
+  glowMats.forEach(m => m.emissiveIntensity = on ? (m === M.fairy ? 2.6 : 4.5) : m.userData.day);
+  FLOOR_MATS.led.color.setScalar(on ? 1.45 : .6);
   scene.traverse(o => { if (o.userData.night) o.visible = on; });
-  bloom.strength = on ? .95 : .12; bloom.threshold = on ? .7 : .9;
-  renderer.toneMappingExposure = on ? 1.15 : .85;
+  bloom.strength = on ? .75 : .12; bloom.threshold = on ? .8 : .9; bloom.radius = on ? .65 : .55;
+  renderer.toneMappingExposure = on ? 1.1 : .85;
+}
+
+/* ============ people ============ */
+function setPeople(on) {
+  peopleOn = on;
+  scene.traverse(o => { if (o.userData.people) o.visible = on; });
+  $('#people').classList.toggle('on', on);
+  $('#people').textContent = on ? '👥 People' : '👥 No people';
+  try { localStorage.setItem('dks-people', on ? '1' : '0'); } catch {}
 }
 
 /* ============ labels ============ */
@@ -822,9 +914,10 @@ function renderSel() {
   for (const [k, s] of Object.entries(T.params)) {
     let inp;
     if (s.type === 'number') inp = num(d.p[k], s.step || 1);
+    else if (s.type === 'select') { inp = document.createElement('select'); for (const [v, tx] of s.options) inp.add(new Option(tx, v)); }
     else { inp = document.createElement('input'); inp.type = s.type === 'color' ? 'color' : 'text'; inp.maxLength = 80; }
     inp.value = d.p[k];
-    field(s.label, inp, s.type === 'text');
+    field(s.label, inp, s.type === 'text' || s.type === 'select');
     inp.onchange = () => mutate(() => { d.p = fullParams(d.type, { ...d.p, [k]: inp.value }); rebuild(rec); });
   }
   const row = document.createElement('div'); row.className = 'row';
@@ -930,6 +1023,7 @@ function setEditing(on) {
 }
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => go(b.dataset.v));
 $('#mode').onclick = () => setNight(!night);
+$('#people').onclick = () => setPeople(!peopleOn);
 $('#lbl').onclick = () => { labelsOn = !labelsOn; applyLabelVisibility(); };
 $('#edit').onclick = () => setEditing(!editing);
 $('#edClose').onclick = () => setEditing(false);
@@ -988,12 +1082,14 @@ if (location.hash.startsWith('#L=')) {
 initial = initial || loadLocal() || defaultLayout();
 setNight(false);
 loadLayout(initial);
+setPeople(peopleOn);
 if (fromLink) { saveLocal(); setTimeout(() => toast('Opened a shared layout'), 800); }
 camera.position.set(...VIEWS.aerial.p); controls.target.set(...VIEWS.aerial.t);
 document.querySelector('#views [data-v="aerial"]').classList.add('on');
 applyLabelVisibility();
 
 const clock = new THREE.Clock(), camDist = new THREE.Vector3();
+let ledT = 0;
 function loop() {
   const t = clock.getElapsedTime();
   if (tween) {
@@ -1001,6 +1097,7 @@ function loop() {
     camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.q0, tween.t1, e);
     if (k >= 1) tween = null;
   }
+  if (night && t - ledT > .09) { ledT = t; drawLedFloor(t); }
   if (night) for (const b of beams) { const p = b.userData.phase; b.rotation.set(b.userData.dir * (.35 + .25 * Math.sin(t * 1.3 + p)), 0, .45 * Math.sin(t * .9 + p * 1.7)); }
   controls.update();
   if (labelsOn) {
