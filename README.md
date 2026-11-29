@@ -22,6 +22,10 @@ An interactive 3D model of the outdoor wedding venue (140 × 200 ft), fitted to 
 
 Works on phones (bottom-sheet editor, touch drag, pinch zoom) and desktops (keys: R rotate, Delete, Ctrl/⌘+D duplicate, Ctrl/⌘+Z undo, arrows nudge).
 
+## The film
+
+`film.html` plays a pre-rendered copy of the tour (`didi-ki-shaadi-film.mp4`, 720p, 85 s, no sound). To refresh it after changing the layout, use **Play film → Save as video** on the site and replace the file.
+
 ## Files
 
 | File | What it is |
