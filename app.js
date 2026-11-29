@@ -60,11 +60,11 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const std = (c, r = .8, m = 0, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m, ...extra });
 const glowMats = [];
-const glow = (c, e, base = .6) => { const m = new THREE.MeshStandardMaterial({ color: c, emissive: e, emissiveIntensity: base, roughness: .4 }); m.userData.day = base; glowMats.push(m); return m; };
+const glow = (c, e, base = .6, nightV = 4.5, extra = {}) => { const m = new THREE.MeshStandardMaterial({ color: c, emissive: e, emissiveIntensity: base, roughness: .4, ...extra }); m.userData.day = base; m.userData.night = nightV; glowMats.push(m); return m; };
 const M = {
   white: std(0xffffff, .85), ivory: std(0xf7f0e1, .7), gold: std(0xd4af37, .3, .85), silver: std(0xdfe2e6, .2, .9),
   dark: std(0x1c1c22, .45, .2), trunk: std(0x6b4a2f, .95), gloss: std(0xffffff, .12, .15),
-  bulb: glow(0xfff1c8, 0xffbf5e, .5), fairy: glow(0x4b7d36, 0xffc46b, 0), pinkGlow: glow(0xff6fae, 0xff3d9a, .8), cyanGlow: glow(0x9ff3ff, 0x31d6ff, .8),
+  bulb: glow(0xfff1c8, 0xffbf5e, .5), fairy: glow(0x4b7d36, 0xffc46b, 0, 2.6), red: glow(0xb3121f, 0x8a0e1a, 0, .5, { roughness: .85 }), pinkGlow: glow(0xff6fae, 0xff3d9a, .8), cyanGlow: glow(0x9ff3ff, 0x31d6ff, .8),
 };
 
 /* ---------- per-item build context: instanced batches ---------- */
@@ -72,18 +72,21 @@ const uBox = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0);
 const uCyl = new THREE.CylinderGeometry(1, 1, 1, 18).translate(0, .5, 0);
 const uSph = new THREE.SphereGeometry(1, 14, 10);
 const uPerson = new THREE.CylinderGeometry(.62, 1, 1, 12).translate(0, .5, 0);
-const SHARED = new Set([uBox, uCyl, uSph, uPerson]);
+const uSpark = new THREE.OctahedronGeometry(1, 0);
+const SHARED = new Set([uBox, uCyl, uSph, uPerson, uSpark]);
+const FAB = { red: glow(0xb81422, 0x8a0e1a, 0, .6, { roughness: .9, side: THREE.DoubleSide }) };
 const BATCHES = [
   ['floor', uBox, M.white, false], ['box', uBox, M.white, true], ['ivory', uBox, M.ivory, true], ['goldBox', uBox, M.gold, true],
   ['darkBox', uBox, M.dark, true], ['tile', uBox, M.gloss, false], ['cyl', uCyl, M.white, true], ['goldCyl', uCyl, M.gold, true],
   ['darkCyl', uCyl, M.dark, true], ['silverCyl', uCyl, M.silver, true], ['trunk', uCyl, M.trunk, true], ['sph', uSph, M.white, true],
   ['bulb', uSph, M.bulb, false], ['person', uPerson, M.white, true], ['head', uSph, M.white, true], ['fairy', uSph, M.fairy, false],
+  ['redBox', uBox, M.red, true], ['redCyl', uCyl, M.red, true], ['spark', uSpark, M.bulb, false],
 ];
-let cur = null, B = null, S = null;
+let cur = null, B = null, S = null, RIB = null;
 function beginBuild(group, id) {
   cur = group; reseed(id); B = {};
   for (const [k, geo, m, cast] of BATCHES) B[k] = { geo, m, cast, items: [] };
-  S = { tables: 0, seats: 0, chairs: 0, standing: 0, counters: 0, people: 0 };
+  S = { tables: 0, seats: 0, chairs: 0, standing: 0, counters: 0, people: 0 }; RIB = {};
 }
 function endBuild() {
   const o = new THREE.Object3D(), col = new THREE.Color();
@@ -101,15 +104,50 @@ function endBuild() {
     if (k === 'pool') { im.userData.night = true; im.visible = night; im.raycast = () => {}; im.renderOrder = 2; im.receiveShadow = false; }
     cur.add(im);
   }
-  const stats = S; cur = B = S = null; return stats;
+  for (const k in RIB) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(RIB[k].pos, 3)); g.setIndex(RIB[k].idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, FAB[k]); m.castShadow = true; cur.add(m);
+  }
+  const stats = S; cur = B = S = RIB = null; return stats;
 }
 const pool = (x, z, r, c = 0xffb45a) => put('pool', x, .27, z, 0, r * 2, 1, r * 2, c);
 const put = (k, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, c = null) => B[k].items.push([x, y, z, ry, sx, sy, sz, c]);
 const rect = (x0, x1, d0, d1, h, c) => put('floor', (x0 + x1) / 2, 0, D((d0 + d1) / 2), 0, x1 - x0, h, d1 - d0, c);
 function mesh(geo, mat, x, y, z) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; cur.add(m); return m; }
 
+/* ---------- pandal building blocks: fabric, light strings, lanterns ---------- */
+const V = (x, y, z) => new THREE.Vector3(x, y, z), DOWN = new THREE.Vector3(0, -1, 0);
+// A strip of fabric from A to B that sags in the middle. `side` is the direction of its width
+// (default: horizontal, across the run); pass DOWN with cols [0, .5, 1] for a hanging valance.
+function ribbon(A, B, { sag = 2, wA = 2, wB = wA, n = 10, side = null, cols = [-1, 0, 1], droop = .35, key = 'red' } = {}) {
+  const r = RIB[key] || (RIB[key] = { pos: [], idx: [] });
+  const dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z, w = side || new THREE.Vector3(-dz, 0, dx).normalize();
+  const base = r.pos.length / 3;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 2 * t - 1, bow = 1 - u * u, hw = wA + (wB - wA) * t;
+    const cx = A.x + dx * t, cy = A.y + dy * t - sag * bow, cz = A.z + dz * t;
+    cols.forEach((s, j) => r.pos.push(cx + w.x * hw * s, cy + w.y * hw * s - (j === 1 ? droop * bow : 0), cz + w.z * hw * s));
+  }
+  for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { const a = base + i * 3 + j, b = a + 3; r.idx.push(a, b, a + 1, a + 1, b, b + 1); }
+}
+function lights(ax, ay, az, bx, by, bz, sag = 0, step = 1.5, size = .13) {
+  const n = Math.max(2, Math.round(Math.hypot(bx - ax, by - ay, bz - az) / step));
+  for (let i = 0; i <= n; i++) { const t = i / n, u = 2 * t - 1; put('spark', ax + (bx - ax) * t, ay + (by - ay) * t - sag * (1 - u * u), az + (bz - az) * t, 0, size, size, size); }
+}
+function strut(a, b, r, mat) {
+  const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+  const m = mesh(new THREE.CylinderGeometry(r, r, len, 8), mat, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return m;
+}
+function lantern(x, y, z, s = 1, chain = 3) {
+  put('goldCyl', x, y + 1.3 * s, z, 0, .04, chain, .04); put('goldCyl', x, y + .95 * s, z, 0, .28 * s, .4 * s, .28 * s);
+  put('bulb', x, y + .1 * s, z, 0, .6 * s, .9 * s, .6 * s); put('goldCyl', x, y - .95 * s, z, 0, .3 * s, .2 * s, .3 * s);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; put('goldCyl', x + Math.cos(a) * .58 * s, y - .8 * s, z + Math.sin(a) * .58 * s, 0, .035, 1.8 * s, .035); }
+}
+
 /* ---------- palette & people ---------- */
 const FLOWERS = [0xf7c5cc, 0xf4a6b5, 0xfdf6ec, 0xffffff, 0xf8d7da, 0xe9b1bc, 0xf9e4c8];
+const ROSES = [0xffffff, 0xfdf6ec, 0xc2182b, 0xe23a4e, 0xf7c5cc, 0x8f0f1d];
 const WALL = [0xf7c5cc, 0xf4a6b5, 0xfdf6ec, 0xffffff, 0xf8d7da, 0xe9b1bc, 0x9cc08a];
 const MARIGOLD = [0xff9800, 0xffb300, 0xffc107];
 const OUTFITS = [0xc2185b, 0xe91e63, 0xff8f00, 0xffc107, 0x8e24aa, 0x00897b, 0x1e88e5, 0xf5ecd7, 0x6d4c41, 0xc62828, 0x283593, 0x2e7d32, 0xf48fb1, 0xd4af37, 0x37474f];
@@ -150,7 +188,8 @@ function dim(ax, ad, bx, bd, y, text) {
   label(text, '', (ax + bx) / 2, y + .5, D((ad + bd) / 2), 'dim');
 }
 let night = false;
-let peopleOn = true;
+let peopleOn = true, pandalOn = true;
+try { pandalOn = localStorage.getItem('dks-pandal') !== '0'; } catch {}
 try { peopleOn = localStorage.getItem('dks-people') !== '0'; } catch {}
 function nl(color, intensity, x, y, z, dist = 70) { const l = new THREE.PointLight(color, intensity, dist, 2); l.position.set(x, y, z); l.userData.night = true; l.visible = night; cur.add(l); }
 function catenary(xA, zA, xB, zB, yTop, sag, step = 2) {
@@ -229,6 +268,29 @@ const FLOOR_MATS = {
 FLOOR_MATS.led.color.setScalar(.6);
 const moon = new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff1d0, fog: false, toneMapped: false }));
 moon.material.color.multiplyScalar(1.6); moon.position.set(-700, 520, -1300); moon.visible = false;
+const jaliTex = canvasTex(512, 688, (g, w, h) => {
+  g.fillStyle = '#f4ead4'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#c9a24a'; g.lineWidth = 2;
+  for (let k = -h; k < w + h; k += 22) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + h, h); g.stroke(); g.beginPath(); g.moveTo(k, h); g.lineTo(k + h, 0); g.stroke(); }
+  g.fillStyle = '#b3121f'; for (let x = 11; x < w; x += 22) for (let y = 11; y < h; y += 22) { g.beginPath(); g.arc(x, y, 2.2, 0, 7); g.fill(); }
+  g.lineWidth = 16; g.strokeStyle = '#b8892e'; g.strokeRect(8, 8, w - 16, h - 16); g.lineWidth = 4; g.strokeStyle = '#e7cf8a'; g.strokeRect(26, 26, w - 52, h - 52);
+  const cx = w / 2, ow = w * .66, spring = h * .4, top = h * .15;
+  const shape = grow => {
+    g.beginPath(); g.rect(cx - ow / 2 - grow, spring, ow + 2 * grow, h - spring); g.fill();
+    g.beginPath(); g.ellipse(cx, spring, ow / 2 + grow, spring - top + grow, 0, Math.PI, 2 * Math.PI); g.fill();
+    for (let i = 0; i <= 8; i++) { const a = Math.PI + i * Math.PI / 8; g.beginPath(); g.arc(cx + (ow / 2) * Math.cos(a), spring + (spring - top) * Math.sin(a), ow * .1 + grow, 0, 7); g.fill(); }
+    g.beginPath(); g.moveTo(cx - ow * .13, top + ow * .03); g.lineTo(cx, top - ow * .2 - grow * 1.6); g.lineTo(cx + ow * .13, top + ow * .03); g.fill();
+  };
+  g.fillStyle = '#b8892e'; shape(20); g.fillStyle = '#f8f0de'; shape(13); g.fillStyle = '#d4af37'; shape(5);
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; shape(0); g.globalCompositeOperation = 'source-over';
+});
+const jaliMat = std(0xffffff, .55, .1, { map: jaliTex, alphaTest: .5, side: THREE.DoubleSide });
+const kilimTex = canvasTex(256, 1024, (g, w, h) => {
+  const cols = ['#b3121f', '#e0862a', '#1f5f8b', '#f2e2b8', '#7a1d2e', '#2a8a7a', '#d4af37'];
+  for (let j = 0; j < 6; j++) { const y = j * h / 6, cy = y + h / 12; g.fillStyle = pick(cols); g.fillRect(0, y, w, h / 6); for (let k = 4; k > 0; k--) { const r = k * w / 9; g.fillStyle = pick(cols); g.beginPath(); g.moveTo(w / 2, cy - r * 1.2); g.lineTo(w / 2 + r, cy); g.lineTo(w / 2, cy + r * 1.2); g.lineTo(w / 2 - r, cy); g.fill(); } }
+  g.strokeStyle = '#d4af37'; g.lineWidth = 12; g.strokeRect(6, 6, w - 12, h - 12);
+});
+const kilimMat = std(0xffffff, .8, 0, { map: kilimTex });
 const signMat = std(0xffffff, .5, 0, { map: signTex });
 const monoMat = std(0xffffff, .35, .5, { map: monoTex, transparent: true });
 
@@ -266,11 +328,11 @@ function diningChair(x, z, ry) {
   put('ivory', x, .15, z, ry, 1.6, 1.4, 1.6);
   const [bx, bz] = off(x, z, ry, 0, -.7);
   put('ivory', bx, 1.55, bz, ry, 1.6, 1.9, .25);
-  put('box', bx, 2.35, bz, ry, 1.72, .4, .38, 0xf3b6c1);
+  put('box', bx, 2.35, bz, ry, 1.72, .4, .38, pandalOn ? 0xb3121f : 0xf3b6c1);
 }
 function table4(cx, cz, occupancy = .55) {
   put('ivory', cx, .15, cz, 0, 3.8, 2.35, 3.8);
-  put('box', cx, 2.5, cz, 0, 3.95, .06, 1.1, 0xf2b8c0);
+  put('box', cx, 2.5, cz, 0, 3.95, .06, 1.1, pandalOn ? 0xb3121f : 0xf2b8c0);
   put('goldCyl', cx, 2.56, cz, 0, .3, 1, .3);
   flowers(cx, 3.8, cz, .5, 6, FLOWERS, .28);
   put('bulb', cx + 1.1, 2.56, cz + 1.1, 0, .12, .26, .12); put('bulb', cx - 1.1, 2.56, cz - 1.1, 0, .12, .26, .12);
@@ -295,8 +357,8 @@ function counterBuild(len, name) {
   put('box', 0, 3.04, 0, 0, 5.5, .15, len + .4, 0xfbfaf7);
   for (let lz = -len / 2 + 1.6; lz < len / 2 - .8; lz += 2.45) { put('silverCyl', -.6, 3.19, lz, 0, .8, .55, .8); put('silverCyl', -.6, 3.74, lz, 0, .55, .12, .55); }
   for (const [lx, lz] of [[-3.2, -len / 2 - .3], [3.2, -len / 2 - .3], [-3.2, len / 2 + .3], [3.2, len / 2 + .3]]) put('goldCyl', lx, 0, lz, 0, .18, 10, .18);
-  put('box', 0, 10, 0, 0, 7.4, .45, len + 1.2, 0xead7b0);
-  put('box', -3.35, 8.9, 0, 0, .15, 1.2, len + 1.2, 0xf2b8c0);
+  if (pandalOn) { put('redBox', 0, 10, 0, 0, 7.4, .45, len + 1.2); put('box', -3.35, 8.9, 0, 0, .15, 1.2, len + 1.2, 0xd4af37); for (const lx of [-3.2, 3.2]) for (const lz of [-len / 2 - .3, len / 2 + .3]) put('redCyl', lx, 0, lz, 0, .3, 7, .3); lights(-3.5, 9.5, -len / 2, -3.5, 9.5, len / 2, .5, .8); }
+  else { put('box', 0, 10, 0, 0, 7.4, .45, len + 1.2, 0xead7b0); put('box', -3.35, 8.9, 0, 0, .15, 1.2, len + 1.2, 0xf2b8c0); }
   for (let lz = -len / 2; lz <= len / 2; lz += 2.2) marigold(-3.45, 8.9, lz, 1.6);
   put('ivory', 3.6, .14, 0, 0, .3, 6.5, len); flowers(3.6, 6.8, 0, 2.2, 14);
   put('bulb', 0, 9.65, 0, 0, .3, .12, len / 2.1);
@@ -326,7 +388,7 @@ const TYPES = {
       for (let x = -80; x < 85; x += 18) if (Math.abs(x) > 26) tree(x, D(-26), rr(.8, 1.1));
       rect(-70, 70, 0, 10, .1, 0xd9c9a7); label('Frontage strip', '10 ft', -45, 3, D(5));
       rect(-70, 70, 10, 30, .13, 0xdcc9a3);
-      for (let x = -64; x < 68; x += 12) for (const d of [11.5, 28.5]) { if (d > 20 && x > 30) continue; put('darkCyl', x, 0, D(d), 0, .22, 9, .22); put('goldBox', x, 9, D(d), 0, .9, .25, .9); put('bulb', x, 9.6, D(d), 0, .55, .75, .55); pool(x, D(d), 6); }
+      for (let x = -64; x < 68; x += 12) for (const d of [11.5, 28.5]) { if (d > 20 && x > 30) continue; if (pandalOn && Math.abs(x) < 10) continue; put('darkCyl', x, 0, D(d), 0, .22, 9, .22); put('goldBox', x, 9, D(d), 0, .9, .25, .9); put('bulb', x, 9.6, D(d), 0, .55, .75, .55); pool(x, D(d), 6); }
       for (const x of [-40, -20, 20]) urn(x, D(20), 2.6, 1.1);
       for (let i = 0; i < 14; i++) person(rr(-60, 28), D(rr(12, 28)));
       label('Entry promenade', '20 ft · main cross-aisle & fire access', -30, 4, D(20));
@@ -359,7 +421,23 @@ const TYPES = {
       urn(-16, D(-4), 4, 1.6); urn(16, D(-4), 4, 1.6);
       for (let d = -28; d < 0; d += 4) for (const x of [-9.5, 9.5]) { put('darkCyl', x, 0, D(d), 0, .22, 3, .22); put('bulb', x, 3.3, D(d), 0, .45, .55, .45); }
       nl(0xffc27a, 500, 0, 14, D(-6), 50); pool(0, D(-3), 15); for (let d = -28; d < 0; d += 4) for (const x of [-9.5, 9.5]) pool(x, D(d), 2.6);
-      label('Main entrance gate', '20 ft clear opening', 0, 31, 0);
+      if (pandalOn) {
+        // red-frame entrance tunnel under a ceiling of fairy lights
+        const TH = 11.5, frames = [2.6, 9.3, 16, 22.7, 29.4];
+        rect(-7, 7, 10, 29.8, .2, 0xa8323e);
+        for (const d of frames) { for (const x of [-7.7, 7.7]) { put('redBox', x, 0, D(d), 0, .85, TH, .85); pool(x, D(d), 3, 0xff3040); } put('redBox', 0, TH, D(d), 0, 16.25, .85, .85); }
+        for (const x of [-7.7, 7.7]) put('redBox', x, TH, D(16), 0, .6, .6, 27.6);
+        for (let d = 2.6; d <= 29.4; d += .95) lights(-7.5, TH - .05, D(d), 7.5, TH - .05, D(d), .8, 1.25);
+        for (const x of [-7.6, 7.6]) {
+          for (let d = 3.2; d < 9.2; d += .7) lights(x, TH - .3, D(d), x, .9, D(d), 0, .8);
+          for (let d = 10; d < 29.2; d += .9) lights(x, TH - .2, D(d), x, TH - 1.6 - rand() * 1.6, D(d), 0, .65);
+        }
+        lantern(0, TH - 4.5, D(9.3), 1, 3.5); lantern(0, TH - 4.5, D(22.7), 1, 3.5);
+        for (const x of [-6, -2.2, 2.2, 6]) { const top = 17 + Math.sqrt(100 - x * x) - .6; marigold(x, top, .6, 5); for (let y = top - 5; y > top - 9; y -= .5) put('sph', x, y, .6, 0, .2, .26, .2, 0xffffff); put('goldCyl', x, top - 9.9, .6, 0, .3, .7, .3); }
+        for (let t = 0; t <= Math.PI; t += .02) put('spark', Math.cos(t) * rr(10.4, 12.8), 17 + Math.sin(t) * rr(10.4, 12.8), 1.7, 0, .13, .13, .13);
+        pool(0, D(16), 13, 0xffb45a);
+      }
+      label('Main entrance gate', pandalOn ? '20 ft clear opening · red tunnel of lights' : '20 ft clear opening', 0, 31, 0);
       for (let i = 0; i < 8; i++) person(rr(-7, 7), D(rr(-22, 8)));
     }
   },
@@ -392,52 +470,83 @@ const TYPES = {
   stage: {
     name: 'Varmala stage', icon: '💍', anchor: [-56, 58], params: {},
     build() {
-      const SH = 4, SX0 = -64, SX1 = -48, SD0 = 46, SD1 = 70, SDC = 58;
+      const SH = 4, SX0 = -64, SX1 = -48, SD0 = 46, SD1 = 70, SDC = 58, P = pandalOn, FL = P ? ROSES : FLOWERS, CARPET = P ? 0x9c1620 : 0xd98a95;
       put('ivory', (SX0 + SX1) / 2, 0, D(SDC), 0, 16, SH, 24);
       put('goldBox', SX1 + .06, SH - .45, D(SDC), 0, .12, .45, 24.1); put('goldBox', SX1 + .06, .1, D(SDC), 0, .12, .35, 24.1);
-      for (let d = SD0 + .5; d <= SD1 - .5; d += 1.15) put('box', SX1 + .12, .5, D(d), 0, .08, 3, .5, 0xf3e3c7);
-      put('box', (SX0 + SX1) / 2, SH, D(SDC), 0, 15.4, .08, 23.4, 0xf2d2d2);
-      for (let d = SD0; d <= SD1; d += .9) if (Math.abs(d - SDC) > 5.2) { put('sph', SX1 + .3, SH + .1, D(d), 0, .45, .45, .45, pick(FLOWERS)); put('sph', SX1 + .55, .5, D(d), 0, .5, .5, .5, pick(FLOWERS)); }
+      for (let d = SD0 + .5; d <= SD1 - .5; d += 1.15) P ? put('redBox', SX1 + .12, .5, D(d), 0, .1, 3, .6) : put('box', SX1 + .12, .5, D(d), 0, .08, 3, .5, 0xf3e3c7);
+      put('box', (SX0 + SX1) / 2, SH, D(SDC), 0, 15.4, .08, 23.4, P ? 0x9c1620 : 0xf2d2d2);
+      for (let d = SD0; d <= SD1; d += .9) if (Math.abs(d - SDC) > 5.2) { put('sph', SX1 + .3, SH + .1, D(d), 0, .45, .45, .45, pick(FL)); put('sph', SX1 + .55, .5, D(d), 0, .5, .5, .5, pick(FL)); }
       urn(SX1 + 2, D(SD0 - 1.5), 4.5, 1.7); urn(SX1 + 2, D(SD1 + 1.5), 4.5, 1.7);
+      // runway into the guests
       const RW0 = 53, RW1 = 63, RX1 = -14;
       put('ivory', (SX1 + RX1) / 2, 0, D(SDC), 0, RX1 - SX1, 1, RW1 - RW0);
-      put('box', (SX1 + RX1) / 2, 1, D(SDC), 0, RX1 - SX1 - .4, .06, RW1 - RW0 - .6, 0xd98a95);
+      put('box', (SX1 + RX1) / 2, 1, D(SDC), 0, RX1 - SX1 - .4, .06, RW1 - RW0 - .6, CARPET);
       [[4, 2], [2.67, 3], [1.33, 4]].forEach(([w, h]) => put('ivory', SX1 + w / 2, 0, D(SDC), 0, w, h, 8));
-      for (let x = SX1 + 4.5; x < RX1; x += 1.1) for (const d of [RW0 + .3, RW1 - .3]) put('sph', x, 1.25, D(d), 0, .38, .38, .38, pick(FLOWERS));
-      for (let x = SX1 + 8; x < RX1; x += 8) for (const d of [RW0 - .6, RW1 + .6]) { put('goldCyl', x, 0, D(d), 0, .14, 5.5, .14); flowers(x, 5.9, D(d), .6, 7, FLOWERS, .32); put('bulb', x, 5.4, D(d), 0, .25, .3, .25); }
+      for (let x = SX1 + 4.5; x < RX1; x += 1.1) for (const d of [RW0 + .3, RW1 - .3]) put('sph', x, 1.25, D(d), 0, .38, .38, .38, pick(FL));
+      for (let x = SX1 + 8; x < RX1; x += 8) for (const d of [RW0 - .6, RW1 + .6]) { put('goldCyl', x, 0, D(d), 0, .14, 5.5, .14); flowers(x, 5.9, D(d), .6, 7, FL, .32); put('bulb', x, 5.4, D(d), 0, .25, .3, .25); }
       label('Bridal runway', '34 × 10 ft · 1 ft high', -31, 5, D(SDC));
+      // pillars + top frame
       for (const x of [SX0 + 1, SX1 - 1]) for (const d of [SD0 + 1, SD1 - 1]) {
         put('goldBox', x, SH, D(d), 0, 1.8, .8, 1.8); put('goldCyl', x, SH + .8, D(d), 0, .55, 13.2, .55); put('goldBox', x, SH + 14, D(d), 0, 1.6, .7, 1.6);
-        for (let y = SH + 1.5; y < SH + 13.5; y += 1.4) put('sph', x + .6, y, D(d), 0, .32, .32, .32, pick(FLOWERS));
+        for (let y = SH + 1.5; y < SH + 13.5; y += 1.4) put('sph', x + .6, y, D(d), 0, .32, .32, .32, pick(FL));
       }
       const TOP = SH + 14.7;
       for (const x of [SX0 + 1, SX1 - 1, -56]) put('goldBox', x, TOP, D(SDC), 0, .7, .7, 22);
       for (const d of [SD0 + 1, SD1 - 1]) put('goldBox', -56, TOP, D(d), 0, 14, .7, .7);
       for (let d = SD0 + 1.5; d <= SD1 - 1.5; d += .9) marigold(SX1 - .55, TOP - .2, D(d), 1.5 + 1.8 * Math.abs(Math.sin(d * .55)));
-      for (let d = SD0 + 2; d <= SD1 - 2; d += 2.2) put('box', SX1 - 1.4, TOP - 3.2, D(d), 0, .1, 3.2, 2.3, 0xf1e1c4);
+      if (P) {
+        for (let i = 0; i < 4; i++) ribbon(V(SX1 - 1.2, TOP, D(SD0 + 1 + i * 5.5)), V(SX1 - 1.2, TOP, D(SD0 + 6.5 + i * 5.5)), { sag: 1.1, wA: 2.8, side: DOWN, cols: [0, .5, 1], droop: 0, n: 8 });
+        for (let i = 0; i < 6; i++) { const z = D(SD0 + 2 + i * 4); ribbon(V(SX0 + 1, TOP + .5, z), V(SX1 - 1, TOP + .5, z), { sag: 1.5, wA: 1.5, n: 8 }); if (i < 5) lights(SX0 + 1, TOP + .4, z - 2, SX1 - 1, TOP + .4, z - 2, 1.2, 1.1); }
+      } else for (let d = SD0 + 2; d <= SD1 - 2; d += 2.2) put('box', SX1 - 1.4, TOP - 3.2, D(d), 0, .1, 3.2, 2.3, 0xf1e1c4);
       chandelier(-56, TOP - 3.3, D(SDC - 6), 1); chandelier(-56, TOP - 3.6, D(SDC), 1.25); chandelier(-56, TOP - 3.3, D(SDC + 6), 1);
       const BKX = -66.5;
-      put('box', BKX, SH, D(SDC), 0, .8, 18, 34, 0xf6ebd8);
-      put('goldBox', BKX, SH + 18, D(SDC), 0, 1, .5, 34.4);
-      mesh(new THREE.TorusGeometry(7, .38, 10, 60, Math.PI), M.gold, BKX + .5, SH + 8, D(SDC)).rotation.y = Math.PI / 2;
-      for (const s of [-1, 1]) put('goldBox', BKX + .5, SH, D(SDC) + s * 7, 0, .7, 8, .7);
-      for (let t = 0; t <= Math.PI; t += .05) flowers(BKX + .7, SH + 8 + Math.sin(t) * 7.4, D(SDC) + Math.cos(t) * 7.4, .8, 2, FLOWERS, .42);
-      for (const s of [-1, 1]) for (let o = 9; o <= 16.5; o += 1.05) for (let y = SH + .6; y < SH + 17.6; y += 1.05)
-        put('sph', BKX + .5 + rr(0, .25), y, D(SDC) + s * o + rr(-.15, .15), 0, .55, .55, .55, pick(WALL));
-      for (let o = -16.5; o <= 16.5; o += 1.1) marigold(BKX + .7, SH + 17.6, D(SDC) + o, 1.2 + rand() * 1.4);
-      const mono = mesh(new THREE.PlaneGeometry(11, 5.5), monoMat, BKX + .45, SH + 11.5, D(SDC)); mono.rotation.y = Math.PI / 2; mono.castShadow = false;
-      { const x = -60.5, z = D(SDC);
+      if (P) {
+        // royal backdrop: red velvet curtains behind ivory-and-gold jali arches
+        put('redBox', BKX, SH, D(SDC), 0, .6, 18.5, 35.4); put('goldBox', BKX, SH + 18.5, D(SDC), 0, 1, .5, 35.8);
+        const panel = (zc, w, h) => {
+          for (let o = -w / 2 + .8; o <= w / 2 - .8; o += .62) put('redCyl', BKX + .55, SH, zc + o, 0, .36, h - 1, .36);
+          const pl = mesh(new THREE.PlaneGeometry(w, h), jaliMat, BKX + 1.05, SH + h / 2, zc); pl.rotation.y = Math.PI / 2;
+          put('goldBox', BKX + 1, SH + h, zc, 0, .6, .45, w + .5);
+        };
+        panel(D(SDC), 13, 17.5); panel(D(SDC) + 11, 8.4, 13); panel(D(SDC) - 11, 8.4, 13);
+        for (const s of [-1, 1]) {
+          chandelier(BKX + 2.4, SH + 9.6, D(SDC) + s * 11, .5);
+          const k = mesh(new THREE.PlaneGeometry(2.5, 12), kilimMat, BKX + .95, SH + 6, D(SDC) + s * 16.45); k.rotation.y = Math.PI / 2;
+          for (let o = 6.9; o <= 17.4; o += .8) for (let y = SH + 13.8; y < SH + 18.3; y += .75) put('spark', BKX + .45, y + rr(-.15, .15), D(SDC) + s * o, 0, .12, .12, .12);
+        }
+        for (let o = -17; o <= 17; o += 1) lights(BKX + .5, SH + 24 + rr(0, 3), D(SDC) + o, BKX + .5, SH + 18.9, D(SDC) + o, 0, .8);
+        // white royal sofas with gold trim
+        const WH = 0xfaf6ee, sofa = (x, zc, w) => {
+          put('box', x, SH, zc, 0, 3, 1.5, w, WH); put('box', x + .1, SH + 1.5, zc, 0, 2.6, .45, w - .8, 0xfffdf6); put('goldBox', x + 1.5, SH, zc, 0, .1, .4, w);
+          put('box', x - 1.4, SH, zc, 0, .5, 4.4, w, WH); put('goldBox', x - 1.4, SH + 4.4, zc, 0, .6, .3, w + .2);
+          mesh(new THREE.TorusGeometry(Math.min(1.4, w / 4), .16, 8, 24, Math.PI), M.gold, x - 1.4, SH + 4.6, zc).rotation.y = Math.PI / 2;
+          for (const s of [-1, 1]) { put('box', x, SH, zc + s * w / 2, 0, 3, 2.7, .55, WH); put('sph', x + 1.3, SH + 2.9, zc + s * w / 2, 0, .3, .3, .3, 0xd4af37); }
+        };
+        sofa(-60.5, D(SDC), 7.5); sofa(-60.5, D(SDC) + 9.3, 4.4); sofa(-60.5, D(SDC) - 9.3, 4.4);
+        for (const s of [-1, 1]) { put('goldCyl', -60.5, SH, D(SDC) + s * 5.5, 0, .7, 2, .7); flowers(-60.5, SH + 2.5, D(SDC) + s * 5.5, .7, 10, ROSES, .3); }
+      } else {
+        put('box', BKX, SH, D(SDC), 0, .8, 18, 34, 0xf6ebd8);
+        put('goldBox', BKX, SH + 18, D(SDC), 0, 1, .5, 34.4);
+        mesh(new THREE.TorusGeometry(7, .38, 10, 60, Math.PI), M.gold, BKX + .5, SH + 8, D(SDC)).rotation.y = Math.PI / 2;
+        for (const s of [-1, 1]) put('goldBox', BKX + .5, SH, D(SDC) + s * 7, 0, .7, 8, .7);
+        for (let t = 0; t <= Math.PI; t += .05) flowers(BKX + .7, SH + 8 + Math.sin(t) * 7.4, D(SDC) + Math.cos(t) * 7.4, .8, 2, FLOWERS, .42);
+        for (const s of [-1, 1]) for (let o = 9; o <= 16.5; o += 1.05) for (let y = SH + .6; y < SH + 17.6; y += 1.05)
+          put('sph', BKX + .5 + rr(0, .25), y, D(SDC) + s * o + rr(-.15, .15), 0, .55, .55, .55, pick(WALL));
+        for (let o = -16.5; o <= 16.5; o += 1.1) marigold(BKX + .7, SH + 17.6, D(SDC) + o, 1.2 + rand() * 1.4);
+        const mono = mesh(new THREE.PlaneGeometry(11, 5.5), monoMat, BKX + .45, SH + 11.5, D(SDC)); mono.rotation.y = Math.PI / 2; mono.castShadow = false;
+        const x = -60.5, z = D(SDC);
         put('goldBox', x, SH, z, 0, 3, 1.6, 7.4); put('box', x, SH + 1.6, z, 0, 2.7, .45, 6.8, 0xf6e7d0);
         put('goldBox', x - 1.6, SH, z, 0, .5, 5.4, 7.4); put('box', x - 1.32, SH + 2.1, z, 0, .08, 3, 5.8, 0xf2c6cc);
         for (const s of [-1, 1]) { put('goldBox', x, SH, z + s * 3.5, 0, 3, 2.8, .5); put('sph', x + 1.2, SH + 3, z + s * 3.5, 0, .35, .35, .35, 0xd4af37); }
         mesh(new THREE.TorusGeometry(3.4, .25, 8, 40, Math.PI), M.gold, x - 1.6, SH + 5.4, z).rotation.y = Math.PI / 2;
-        flowers(x - 1.6, SH + 8.6, z, 1.2, 16); }
+        flowers(x - 1.6, SH + 8.6, z, 1.2, 16);
+      }
       person(-52.5, D(SDC - 2), 0xb71c1c, 5.3, SH); person(-52.5, D(SDC + 2), 0xf1e3bf, 5.9, SH);
       put('head', -52.5, SH + 5.55, D(SDC + 2), 0, .46, .32, .46, 0xc62828);
       person(-55, D(SD0 + 3), pick(OUTFITS), 5.5, SH); person(-55, D(SD1 - 3), pick(OUTFITS), 5.5, SH);
       for (const [dd, c] of [[-2, 0xffffff], [2, 0xd32f2f]]) { const g = mesh(new THREE.TorusGeometry(.75, .12, 8, 24), std(c, .8), -52.5, SH + 3.9, D(SDC + dd)); g.rotation.x = Math.PI / 2 - .35; g.userData.people = true; g.visible = peopleOn; }
       pool(-36, D(SDC), 16, 0xffc27a); put('pool', -56, SH + .12, D(SDC), 0, 22, 1, 22, 0xffb070);
-      label('Varmala stage', '24 × 16 ft · 4 ft high · faces the guests', -56, 27, D(SDC));
+      label('Varmala stage', P ? '24 × 16 ft · 4 ft high · royal red & gold backdrop' : '24 × 16 ft · 4 ft high · faces the guests', -56, 27, D(SDC));
       label('Bride & groom seating', '', -60, SH + 10, D(SDC + 6));
       dim(SX1 + .3, SD0, SX1 + .3, SD1, SH + .5, '24 ft');
       dim(SX0, SD0 - 2, SX1, SD0 - 2, SH + .5, '16 ft');
@@ -451,17 +560,32 @@ const TYPES = {
     build(p) {
       const R = p.rows, N = p.perSide, inner = p.aisle / 2 + 3.9, x0 = -(R - 1) * 3.4 / 2, x1 = -x0;
       const half = inner + (N - 1) * 2.4 + 1.2;
-      rect(x0 - 4, x1 + 3, -half - 4, half + 4, .14, 0xf2eadb);
+      rect(x0 - 4, x1 + 3, -half - 4, half + 4, .14, pandalOn ? 0xf0e4cf : 0xf2eadb);
       for (let r = 0; r < R; r++) for (let k = 0; k < N; k++) for (const s of [-1, 1]) {
         const x = x0 + r * 3.4, d = s * (inner + k * 2.4);
         ceremonyChair(x, D(d)); S.chairs++;
         if (rand() * 100 < p.occupancy) seated(x, D(d));
       }
-      for (let d = -(half + 2.3); d <= half + 2.4; d += 7) {
-        for (const x of [x0 - 3.5, x1 + 3.5]) if (!(x > 0 && Math.abs(d) < inner - 1)) { put('goldCyl', x, 0, D(d), 0, .3, 13, .3); flowers(x, 13.3, D(d), .9, 10); }
+      if (pandalOn) {
+        // pitched canopy of fairy lights with Moroccan lanterns along the ridge
+        const E = half + 3.6, RY = 21, EY = 12.5, xs = x0 - 4, xe = x1 + 4, xm = (xs + xe) / 2;
+        for (const x of [xs, xm, xe]) for (const s of [-1, 1]) {
+          put('redCyl', x, 0, s * E, 0, .4, EY, .4); put('goldCyl', x, EY * .42, s * E, 0, .47, .3, .47); put('goldBox', x, EY, s * E, 0, .9, .35, .9);
+          strut(V(x, EY, s * E), V(x, RY, 0), .14, M.gold);
+        }
+        for (const s of [-1, 1]) {
+          put('goldBox', xm, EY, s * E, 0, xe - xs, .3, .3);
+          for (const [a, b] of [[xs, xm], [xm, xe]]) ribbon(V(a, EY, s * E), V(b, EY, s * E), { sag: .9, wA: 1.9, side: DOWN, cols: [0, .5, 1], droop: 0, n: 8 });
+          for (let x = xs; x <= xe + .01; x += 1.45) lights(x, RY, 0, x, EY, s * E, 1.1, 1.45);
+        }
+        put('goldBox', xm, RY, 0, 0, xe - xs, .3, .3);
+        for (let i = 0; i < 4; i++) lantern(xs + (i + .5) * (xe - xs) / 4, RY - 3.6, 0, .85, 3.6);
+        for (let d = -half; d <= half; d += 8) pool(0, D(d), 10, 0xffc27a);
+      } else for (let d = -(half + 2.3); d <= half + 2.4; d += 7) {
+        for (const x of [x0 - 3.5, x1 + 3.5]) if (Math.abs(d) >= inner - 1) { put('goldCyl', x, 0, D(d), 0, .3, 13, .3); flowers(x, 13.3, D(d), .9, 10); }
         catenary(x0 - 3.5, D(d), x1 + 3.5, D(d), 13, 2.2, 1.5); pool(0, D(d), 9, 0xffc27a);
       }
-      label('Guest seating', `${R * N * 2} chairs · ${R} rows × ${N * 2}`, 0, 9, D(-inner - 6));
+      label('Guest seating', `${R * N * 2} chairs · ${R} rows × ${N * 2}${pandalOn ? ' · fairy-light canopy' : ''}`, 0, 9, D(-inner - 6));
       nl(0xffd59a, 420, 0, 15, D(-inner - 5), 45); nl(0xffd59a, 420, 0, 15, D(inner + 5), 45);
     }
   },
@@ -478,8 +602,24 @@ const TYPES = {
       let guard = 0;
       while (placed.length < n && guard++ < n * 80) {
         const x = rr(-w / 2 + 1, w / 2 - 1), d = rr(-L / 2 + 1, L / 2 - 1);
+        if (pandalOn && x * x + d * d < 2.5) continue;
         if (placed.some(q => (q[0] - x) ** 2 + (q[1] - d) ** 2 < 3.8)) continue;
         placed.push([x, d]); person(x, D(d));
+      }
+      if (pandalOn) {
+        // radial red tent: drapes fan out from a centre pole, a string of lights on every seam
+        const hw = w / 2 + 1.5, hl = L / 2 + 1.5, AP = 24, EY = 13, N = 28;
+        const rim = a => { const c = Math.cos(a), s = Math.sin(a), t = Math.min(hw / Math.abs(c), hl / Math.abs(s)); return [c * t, s * t]; };
+        put('redCyl', 0, 0, 0, 0, .45, AP, .45); put('goldCyl', 0, 0, 0, 0, .9, .7, .9); put('goldCyl', 0, AP, 0, 0, .8, .5, .8); put('sph', 0, AP + .9, 0, 0, .5, .5, .5, 0xd4af37);
+        for (const x of [-hw, hw]) for (const z of [-hl, -hl / 2, hl / 2, hl]) { put('redCyl', x, 0, z, 0, .36, EY, .36); put('goldCyl', x, EY * .42, z, 0, .43, .3, .43); put('goldBox', x, EY, z, 0, .8, .35, .8); }
+        for (const z of [-hl, hl]) { put('goldBox', 0, EY, z, 0, 2 * hw, .3, .3); ribbon(V(-hw, EY, z), V(0, EY, z), { sag: .9, wA: 1.8, side: DOWN, cols: [0, .5, 1], droop: 0, n: 8 }); ribbon(V(0, EY, z), V(hw, EY, z), { sag: .9, wA: 1.8, side: DOWN, cols: [0, .5, 1], droop: 0, n: 8 }); }
+        for (const x of [-hw, hw]) { put('goldBox', x, EY, 0, 0, .3, .3, 2 * hl); if (x > 0) for (const [a, b] of [[-hl, -hl / 2], [-hl / 2, hl / 2], [hl / 2, hl]]) ribbon(V(x, EY, a), V(x, EY, b), { sag: .9, wA: 1.8, side: DOWN, cols: [0, .5, 1], droop: 0, n: 8 }); }
+        for (let i = 0; i < N; i++) {
+          const a0 = i / N * 6.2832, a1 = (i + 1) / N * 6.2832, [px, pz] = rim((a0 + a1) / 2), [qx, qz] = rim(a0), [rx, rz] = rim(a1);
+          ribbon(V(0, AP - .4, 0), V(px, EY, pz), { sag: 2.3, wA: .12, wB: Math.hypot(rx - qx, rz - qz) * .52, n: 12, droop: .45 });
+          lights(0, AP - .7, 0, qx, EY - .15, qz, 2.6, 1.5);
+        }
+        lantern(0, 13, 4, 1.1, 5); lantern(0, 13, -4, 1.1, 5);
       }
       nl(0xffcf8a, 300, 0, 12, 0, 45); pool(0, 0, Math.max(w, L) * .45, 0xffc27a);
       label('Standing / viewing', `≈${p.guests} guests · ${w} × ${L} ft · ${(w * L / p.guests).toFixed(0)} sq ft each`, 0, 9, D(L * .22));
@@ -562,7 +702,7 @@ const TYPES = {
       const X0 = -p.w / 2, X1 = p.w / 2, D0 = -p.len / 2, D1 = p.len / 2, A = p.sections > 1 ? p.aisle : 0;
       const SEC = (p.w - (p.sections - 1) * A) / p.sections, starts = [...Array(p.sections)].map((_, i) => X0 + i * (SEC + A));
       rect(X0, X1, D0, D1, .15, 0xe9dcc0);
-      for (let i = 1; i < p.sections; i++) rect(starts[i] - A, starts[i], D0, D1, .19, 0xe7b9bf);
+      for (let i = 1; i < p.sections; i++) rect(starts[i] - A, starts[i], D0, D1, .19, pandalOn ? 0xa8323e : 0xe7b9bf);
       rect(X0 - .3, X1 + .3, D0 - .3, D0, .2, 0xd4af37); rect(X0 - .3, X1 + .3, D1, D1 + .3, .2, 0xd4af37);
       rect(X0 - .3, X0, D0, D1, .2, 0xd4af37); rect(X1, X1 + .3, D0, D1, .2, 0xd4af37);
       const rowsD = [...Array(p.rows)].map((_, i) => D0 + p.len / (2 * p.rows) + i * p.len / p.rows);
@@ -570,14 +710,30 @@ const TYPES = {
       const aisleX = starts.slice(1).map(s => s - A / 2);
       for (let i = 0; i < Math.min(6, aisleX.length * 3); i++) person(aisleX[i % aisleX.length] + rr(-.5, .5), D(rr(D0 + 4, D1 - 4)), 0x1d1d1d, 5.7);
       const poleX = [X0, ...aisleX, X1];
-      for (let i = 0; i <= p.rows; i++) {
+      if (pandalOn) {
+        // red swag ceiling with strings of lights between the drapes, chandeliers down the middle
+        const PH = 14.5, bay = p.len / p.rows, spans = poleX.length - 1;
+        for (const px of poleX) put('goldBox', px, PH, 0, 0, .3, .3, p.len);
+        for (let i = 0; i <= p.rows; i++) {
+          const z = D(D0 + i * bay), edge = i === 0 || i === p.rows;
+          put('goldBox', 0, PH, z, 0, p.w, .3, .3);
+          for (const px of poleX) { put('redCyl', px, 0, z, 0, .38, PH, .38); put('goldCyl', px, PH * .42, z, 0, .45, .3, .45); put('goldBox', px, PH, z, 0, .85, .4, .85); }
+          for (let k = 0; k < spans; k++) {
+            ribbon(V(poleX[k], PH, z), V(poleX[k + 1], PH, z), { sag: 3, wA: 2.3, n: 12 });
+            if (edge) ribbon(V(poleX[k], PH, z), V(poleX[k + 1], PH, z), { sag: .9, wA: 1.9, side: DOWN, cols: [0, .5, 1], droop: 0, n: 8 });
+            if (i < p.rows) for (const f of [.27, .5, .73]) lights(poleX[k], PH, z - bay * f, poleX[k + 1], PH, z - bay * f, f === .5 ? 2.7 : 2.2, 1.6);
+          }
+        }
+        const rowsC = p.rows >= 4 ? [Math.round(p.rows * .3), Math.round(p.rows * .7)] : [Math.round(p.rows / 2)];
+        for (let k = 0; k < Math.min(spans, 4); k++) for (const i of rowsC) chandelier((poleX[k] + poleX[k + 1]) / 2, PH - 5.6, D(D0 + i * bay), .9);
+      } else for (let i = 0; i <= p.rows; i++) {
         const z = D(D0 + i * p.len / p.rows);
         for (const px of poleX) { put('goldCyl', px, 0, z, 0, .2, 14, .2); put('goldBox', px, 14, z, 0, .5, .4, .5); }
         for (let k = 0; k < poleX.length - 1; k++) { catenary(poleX[k], z, poleX[k + 1], z, 14, 2.4); put('bulb', (poleX[k] + poleX[k + 1]) / 2, 10.4, z, 0, .55, .75, .55); }
       }
       for (const s0 of starts.slice(0, 3)) for (const f of [.26, .74]) nl(0xffc98a, 380, s0 + SEC / 2, 13, D(D0 + p.len * f), 50);
       const gx = SEC / p.perSec - 7.1, gd = p.len / p.rows - 7.1;
-      label('Food / dining area', `${p.w} × ${p.len} ft · ${S.tables} tables × 4 = ${S.seats} seats · chair gaps ${gx.toFixed(1)} / ${gd.toFixed(1)} ft`, 0, 18, 0);
+      label(pandalOn ? 'Food / dining pandal' : 'Food / dining area', `${p.w} × ${p.len} ft · ${S.tables} tables × 4 = ${S.seats} seats · chair gaps ${gx.toFixed(1)} / ${gd.toFixed(1)} ft`, 0, 18, 0);
       dim(X0, D1 + 2, X1, D1 + 2, .4, `${p.w} ft`);
       dim(X0 - 2.5, D0, X0 - 2.5, D1, .4, `${p.len} ft`);
       if (A) dim(starts[1] - A, 0, starts[1], 0, 1.2, `${A} ft aisle`);
@@ -780,10 +936,10 @@ function setNight(on) {
   sun.intensity = on ? .45 : 2.4; sun.color.set(on ? 0x9fb4ff : 0xfff1dc);
   sun.position.set(on ? -140 : 130, on ? 190 : 210, on ? D(180) : D(10));
   scene.environmentIntensity = on ? .05 : .3;
-  glowMats.forEach(m => m.emissiveIntensity = on ? (m === M.fairy ? 2.6 : 4.5) : m.userData.day);
+  glowMats.forEach(m => m.emissiveIntensity = on ? m.userData.night : m.userData.day);
   FLOOR_MATS.led.color.setScalar(on ? 1.45 : .6);
   scene.traverse(o => { if (o.userData.night) o.visible = on; });
-  bloom.strength = on ? .75 : .12; bloom.threshold = on ? .8 : .9; bloom.radius = on ? .65 : .55;
+  bloom.strength = on ? .6 : .12; bloom.threshold = on ? .8 : .9; bloom.radius = on ? .65 : .55;
   renderer.toneMappingExposure = on ? 1.1 : .85;
 }
 
@@ -794,6 +950,15 @@ function setPeople(on) {
   $('#people').classList.toggle('on', on);
   $('#people').textContent = on ? '👥 People' : '👥 No people';
   try { localStorage.setItem('dks-people', on ? '1' : '0'); } catch {}
+}
+
+/* ============ pandal ============ */
+function setPandal(on, rebuildAll = true) {
+  pandalOn = on;
+  $('#pandal').classList.toggle('on', on);
+  $('#pandal').textContent = on ? '🎪 Pandal' : '🎪 No pandal';
+  try { localStorage.setItem('dks-pandal', on ? '1' : '0'); } catch {}
+  if (rebuildAll) loadLayout(layout);
 }
 
 /* ============ labels ============ */
@@ -807,8 +972,8 @@ function applyLabelVisibility() {
 /* ============ camera views ============ */
 const VIEWS = {
   aerial: { p: SMALL ? [120, 300, 90] : [175, 245, 35], t: [0, 0, D(96)], night: false },
-  stage: { type: 'stage', p: [64, 7.5, 0], t: [-2, 9, 0] },
-  dining: { type: 'dining', p: [-66, 15, 43], t: [-5, 1, -5] },
+  stage: { type: 'stage', p: [41, 7.2, 0], t: [-4, 9.5, 0] },
+  dining: { type: 'dining', p: [-34, 8.5, 48], t: [2, 6.5, -8] },
   dj: { type: 'dj', p: [28, 24, -24.5], t: [0, 1, .5] },
   buffet: { p: [24, 9, D(50)], t: [56, 3, D(74)] },
   night: { p: SMALL ? [-120, 300, 90] : [-150, 190, 40], t: [0, 0, D(100)], night: true },
@@ -1024,6 +1189,7 @@ function setEditing(on) {
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => go(b.dataset.v));
 $('#mode').onclick = () => setNight(!night);
 $('#people').onclick = () => setPeople(!peopleOn);
+$('#pandal').onclick = () => setPandal(!pandalOn);
 $('#lbl').onclick = () => { labelsOn = !labelsOn; applyLabelVisibility(); };
 $('#edit').onclick = () => setEditing(!editing);
 $('#edClose').onclick = () => setEditing(false);
@@ -1081,6 +1247,7 @@ if (location.hash.startsWith('#L=')) {
 }
 initial = initial || loadLocal() || defaultLayout();
 setNight(false);
+setPandal(pandalOn, false);
 loadLayout(initial);
 setPeople(peopleOn);
 if (fromLink) { saveLocal(); setTimeout(() => toast('Opened a shared layout'), 800); }
@@ -1110,4 +1277,4 @@ function loop() {
 }
 loop();
 const ld = $('#loading'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 700);
-window.__venue = { go, setNight, select, addItem, items, encodeLayout, get layout() { return layout; }, setEditing };
+window.__venue = { go, setNight, setPandal, setPeople, select, addItem, items, encodeLayout, get layout() { return layout; }, setEditing };

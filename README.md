@@ -10,6 +10,8 @@ An interactive 3D model of the outdoor wedding venue (140 × 200 ft), fitted to 
 
 ## Using it
 
+- **🎪 Pandal** on/off — red-and-gold pandal theme: red swag ceilings with strings of lights and chandeliers over dining, a fairy-light canopy with lanterns over the ceremony chairs, a radial red tent over the standing area, a red entrance tunnel of lights, and a royal red-curtain stage backdrop with jali arches and white sofas.
+- **👥 People** on/off, day/night lighting, four dance-floor styles.
 - Six preset views (aerial, stage, dining, DJ, buffet, night aerial), day/night lighting, PNG export.
 - **✏️ Edit layout** — tap/click an item to select it, drag to move, change size / rows / names in the panel, add new items (tables, counters, tents, urns, trees, lamps, zones, labels…), duplicate, delete, undo.
 - Edits are saved in your browser. **Share link** copies a URL that contains your layout, so others see exactly your version. **Export / Import** save it as a `.json` file.
