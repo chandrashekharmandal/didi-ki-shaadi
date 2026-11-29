@@ -94,3 +94,15 @@ h3 { font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: 
   #itemList { font-size: 16px; }
   .hint .keys { display: none; }
 }
+
+/* Standing (eye-level) view */
+#walkBar { left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); padding: 8px 10px 8px 14px; display: flex; align-items: center; gap: 8px; font-size: 13px; max-width: calc(100vw - 16px); }
+#walkBar[hidden] { display: none; }
+#walkBar span { min-width: 0; }
+body.picking #app { cursor: crosshair; }
+body.walking #app { cursor: grab; }
+body.walking #info { display: none; }
+@media (max-width: 700px) {
+  #walkBar { left: 8px; right: 8px; transform: none; font-size: 12px; bottom: calc(8px + env(safe-area-inset-bottom)); }
+  #walkBar span { flex: 1; }
+}

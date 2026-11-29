@@ -39,6 +39,7 @@
     </nav>
     <div class="row">
       <button id="edit">✏️ Edit layout</button>
+      <button id="stand">🚶 Stand here</button>
       <button id="mode">🌙 Night</button>
       <button id="pandal" class="on">🎪 Pandal</button>
       <button id="people" class="on">👥 People</button>
@@ -77,11 +78,18 @@
     </ul>
     <h3>Tips</h3>
     <ul>
-      <li>Drag to orbit · scroll / pinch to zoom · right-drag or two-finger drag to pan.</li>
+      <li>Moves like a map: drag to move around · pinch or scroll to zoom · two fingers (or right-drag / Shift+drag) to rotate and tilt.</li>
+      <li><b>Stand here</b> (or double-tap any spot) shows the venue from eye level at that point.</li>
       <li>Your edits save in this browser. Use <b>Share link</b> to send your version to someone else.</li>
     </ul>
   </div>
 </details>
+
+<div class="panel" id="walkBar" hidden>
+  <span><b>Standing view</b> · drag to look around · tap a spot to walk there</span>
+  <button id="walkFwd">⬆ Step</button>
+  <button id="walkExit" class="on">✕ Map view</button>
+</div>
 
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>

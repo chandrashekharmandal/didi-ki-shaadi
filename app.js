@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MapControls } from 'three/addons/controls/MapControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -38,10 +38,13 @@ scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnviron
 scene.fog = new THREE.Fog(0xe9e2d4, 450, 1500);
 
 const camera = new THREE.PerspectiveCamera(SMALL ? 55 : 42, W() / H(), 0.5, 4000);
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.maxPolarAngle = Math.PI / 2 - 0.03;
-controls.minDistance = 4; controls.maxDistance = 800;
+// Map-style navigation: drag = move across the site, pinch / scroll = zoom to that point,
+// two fingers (or right-drag / Shift+drag) = rotate and tilt.
+const controls = new MapControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = .12;
+controls.screenSpacePanning = false; controls.zoomToCursor = true;
+controls.maxPolarAngle = Math.PI / 2 - 0.06;
+controls.minDistance = 8; controls.maxDistance = 750;
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -99,7 +102,7 @@ function endBuild() {
       o.updateMatrix(); im.setMatrixAt(i, o.matrix);
       if (colored) im.setColorAt(i, col.set(it[7] ?? 0xffffff));
     });
-    im.castShadow = b.cast; im.receiveShadow = true; im.frustumCulled = false;
+    im.castShadow = b.cast; im.receiveShadow = true; im.frustumCulled = false; im.userData.k = k;
     if (k === 'person' || k === 'head') { im.userData.people = true; im.visible = peopleOn; }
     if (k === 'pool') { im.userData.night = true; im.visible = night; im.raycast = () => {}; im.renderOrder = 2; im.receiveShadow = false; }
     cur.add(im);
@@ -981,6 +984,7 @@ const VIEWS = {
 let tween = null;
 function flyTo(p, t, dur = 1500) { tween = { t0: performance.now(), dur, p0: camera.position.clone(), q0: controls.target.clone(), p1: p, t1: t }; }
 function go(name) {
+  if (walk || walkPick) exitWalk(false);
   const v = VIEWS[name];
   if (v.night !== undefined) setNight(v.night);
   let p = new THREE.Vector3(...v.p), t = new THREE.Vector3(...v.t);
@@ -1174,11 +1178,133 @@ addEventListener('keydown', e => {
   if (nudge) { e.preventDefault(); mutate(() => { rec.data.x += nudge[0]; rec.data.d += nudge[1]; place(rec); }); }
 });
 
+/* ============ stand-here view: see the venue from eye level at any spot ============ */
+const EYE = 5.6, WALK_FOV = 72;
+let walk = null;        // { yaw, pitch, back: { p, t, fov } } while standing
+let walkPick = false;   // waiting for a tap to choose where to stand
+const _m4 = new THREE.Matrix4(), _p3 = new THREE.Vector3(), _q4 = new THREE.Quaternion(), _s3 = new THREE.Vector3();
+const walkQuat = () => new THREE.Quaternion().setFromEuler(new THREE.Euler(walk.pitch, walk.yaw, 0, 'YXZ'));
+
+// Where would a person stand if they tapped here? Floors and platforms (stage, runway, dance floor) count; roofs, walls and furniture don't.
+function standPoint(e) {
+  aim(e);
+  const groups = []; for (const r of items.values()) groups.push(r.group);
+  for (const h of raycaster.intersectObjects(groups, true)) {
+    const o = h.object;
+    if (!h.face || !o.visible || o.userData.people || h.point.y > 6 || h.face.normal.y < .9) continue;
+    if (o.isInstancedMesh) {
+      const k = o.userData.k;
+      if (k !== 'floor' && k !== 'tile') {
+        if (k !== 'ivory' && k !== 'box' && k !== 'darkBox') continue;
+        o.getMatrixAt(h.instanceId, _m4); _m4.decompose(_p3, _q4, _s3);
+        if (_s3.x < 6 || _s3.z < 6) continue;
+      }
+    } else if (o.geometry.type !== 'PlaneGeometry') continue;
+    return h.point.clone();
+  }
+  return raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+}
+function walkTo(pt, dur = 1000) {
+  const from = camera.position, dx = pt.x - from.x, dz = pt.z - from.z, dist = Math.hypot(dx, dz);
+  if (walk && dist > 140) { pt.x = from.x + dx / dist * 140; pt.z = from.z + dz / dist * 140; pt.y = 0; }
+  pt.x = clamp(pt.x, -115, 115); pt.z = clamp(pt.z, -265, 70);
+  tween = { kind: 'walk', t0: performance.now(), dur, p0: camera.position.clone(), p1: new THREE.Vector3(pt.x, pt.y + EYE, pt.z), q0: camera.quaternion.clone(), fov0: camera.fov };
+}
+function enterWalk(pt) {
+  if (editing) setEditing(false);
+  if (!walk) {
+    const dx = pt.x - camera.position.x, dz = pt.z - camera.position.z;
+    walk = { yaw: Math.atan2(-dx, -dz), pitch: 0, fov: WALK_FOV, back: { p: camera.position.clone(), t: controls.target.clone(), fov: camera.fov } };
+    controls.enabled = false;
+    document.body.classList.add('walking'); $('#walkBar').hidden = false; $('#stand').classList.add('on');
+    document.querySelectorAll('#views button').forEach(b => b.classList.remove('on'));
+    if (SMALL) { $('#hud').classList.add('collapsed'); $('#hudToggle').textContent = '▸'; }
+  }
+  walkPick = false; document.body.classList.remove('picking');
+  walkTo(pt, 1300);
+}
+function exitWalk(flyBack = true) {
+  walkPick = false; document.body.classList.remove('picking', 'walking');
+  $('#walkBar').hidden = true; $('#stand').classList.remove('on');
+  if (!walk) return;
+  const back = walk.back; walk = null; tween = null;
+  camera.fov = back.fov; camera.updateProjectionMatrix();
+  controls.enabled = true;
+  if (flyBack) {
+    // look at the spot we were standing on from the old map viewpoint
+    const here = new THREE.Vector3(camera.position.x, 0, camera.position.z), offset = back.p.clone().sub(back.t);
+    controls.target.copy(here); flyTo(here.clone().add(offset), here, 1200);
+  }
+}
+$('#stand').onclick = () => {
+  if (walk || walkPick) return exitWalk();
+  if (editing) setEditing(false);
+  walkPick = true; document.body.classList.add('picking'); $('#stand').classList.add('on');
+  toast('Tap the spot where you want to stand');
+};
+$('#walkExit').onclick = () => exitWalk();
+$('#walkFwd').onclick = () => walkStep(1, 0);
+function walkStep(fwd, side, len = 6) {
+  if (!walk) return;
+  const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
+  const p = tween?.kind === 'walk' ? tween.p1 : camera.position;
+  walkTo(new THREE.Vector3(p.x + (fx * fwd - fz * side) * len, p.y - EYE, p.z + (fz * fwd + fx * side) * len), 450);
+}
+
+// taps and look-around drags
+const touchPts = new Map();
+let press = null, pinch = null, lastTap = null;
+appEl.addEventListener('pointerdown', e => {
+  if (tween && !tween.kind) tween = null;                     // grabbing the map cancels a fly-to
+  touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (editing) { press = null; return; }
+  if (touchPts.size === 1) press = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+  else { press = null; if (walk && touchPts.size === 2) { const [a, b] = [...touchPts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), fov: walk.fov }; } }
+});
+addEventListener('pointermove', e => {
+  const pt = touchPts.get(e.pointerId); if (!pt) return;
+  pt.x = e.clientX; pt.y = e.clientY;
+  if (walk && pinch && touchPts.size === 2) {
+    const [a, b] = [...touchPts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    walk.fov = clamp(pinch.fov * pinch.d / Math.max(d, 1), 28, 90); return;
+  }
+  if (!press || press.id !== e.pointerId) return;
+  if (Math.hypot(e.clientX - press.x0, e.clientY - press.y0) > 8) press.moved = true;
+  if (walk && press.moved) {
+    const k = THREE.MathUtils.degToRad(walk.fov) / H();          // drag the scene, like Street View
+    walk.yaw += (e.clientX - press.x) * k; walk.pitch = clamp(walk.pitch + (e.clientY - press.y) * k, -1.25, 1.25);
+  }
+  press.x = e.clientX; press.y = e.clientY;
+});
+const endPress = e => {
+  touchPts.delete(e.pointerId); if (touchPts.size < 2) pinch = null;
+  if (!press || press.id !== e.pointerId) return;
+  const tapped = e.type === 'pointerup' && !press.moved && performance.now() - press.t < 500;
+  press = null;
+  if (!tapped || editing || e.target !== renderer.domElement) return;
+  if (walk || walkPick) { const pt = standPoint(e); if (pt) walk ? walkTo(pt) : enterWalk(pt); return; }
+  const now = performance.now();                                 // double-tap the map = stand there
+  if (lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) { lastTap = null; const pt = standPoint(e); if (pt) enterWalk(pt); }
+  else lastTap = { t: now, x: e.clientX, y: e.clientY };
+};
+addEventListener('pointerup', endPress); addEventListener('pointercancel', endPress);
+appEl.addEventListener('wheel', e => { if (!walk) return; e.preventDefault(); walk.fov = clamp(walk.fov + e.deltaY * .04, 28, 90); }, { passive: false });
+addEventListener('keydown', e => {
+  if (!walk || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'escape') return exitWalk();
+  if (k === 'arrowup' || k === 'w') walkStep(1, 0, 4); else if (k === 'arrowdown' || k === 's') walkStep(-1, 0, 4);
+  else if (k === 'a') walkStep(0, -1, 4); else if (k === 'd') walkStep(0, 1, 4);
+  else if (k === 'arrowleft') walk.yaw += .2; else if (k === 'arrowright') walk.yaw -= .2; else return;
+  e.preventDefault();
+});
+
 /* ============ UI wiring ============ */
 let toastTimer;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
 
 function setEditing(on) {
+  if (on && (walk || walkPick)) exitWalk();
   editing = on;
   $('#editor').hidden = !on; $('#edit').classList.toggle('on', on);
   document.body.classList.toggle('editing', on);
@@ -1261,14 +1387,24 @@ function loop() {
   const t = clock.getElapsedTime();
   if (tween) {
     const k = Math.min(1, (performance.now() - tween.t0) / tween.dur), e = ease(k);
-    camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.q0, tween.t1, e);
+    camera.position.lerpVectors(tween.p0, tween.p1, e);
+    if (tween.kind === 'walk') { if (walk) camera.quaternion.slerpQuaternions(tween.q0, walkQuat(), Math.min(1, e * 1.6)); }
+    else controls.target.lerpVectors(tween.q0, tween.t1, e);
     if (k >= 1) tween = null;
+  }
+  if (walk) {
+    if (!tween) camera.quaternion.copy(walkQuat());
+    if (Math.abs(camera.fov - walk.fov) > .05) { camera.fov += (walk.fov - camera.fov) * .2; camera.updateProjectionMatrix(); }
   }
   if (night && t - ledT > .09) { ledT = t; drawLedFloor(t); }
   if (night) for (const b of beams) { const p = b.userData.phase; b.rotation.set(b.userData.dir * (.35 + .25 * Math.sin(t * 1.3 + p)), 0, .45 * Math.sin(t * .9 + p * 1.7)); }
-  controls.update();
+  if (controls.enabled) {
+    controls.update();
+    const tx = clamp(controls.target.x, -170, 170), tz = clamp(controls.target.z, -320, 120);   // keep the site in reach
+    if (tx !== controls.target.x || tz !== controls.target.z) { camera.position.x += tx - controls.target.x; camera.position.z += tz - controls.target.z; controls.target.x = tx; controls.target.z = tz; }
+  }
   if (labelsOn) {
-    const reach = Math.max(90, camera.position.distanceTo(controls.target) * 1.45);
+    const reach = walk ? 75 : Math.max(90, camera.position.distanceTo(controls.target) * 1.45);
     for (const o of labelObjs) o.element.style.opacity = o.getWorldPosition(camDist).distanceTo(camera.position) < reach ? '1' : '0';
   }
   composer.render();
@@ -1277,4 +1413,4 @@ function loop() {
 }
 loop();
 const ld = $('#loading'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 700);
-window.__venue = { go, setNight, setPandal, setPeople, select, addItem, items, encodeLayout, get layout() { return layout; }, setEditing };
+window.__venue = { go, setNight, enterWalk, exitWalk, get walk() { return walk; }, camera, controls, setPandal, setPeople, select, addItem, items, encodeLayout, get layout() { return layout; }, setEditing };
