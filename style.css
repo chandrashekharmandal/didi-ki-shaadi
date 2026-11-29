@@ -106,3 +106,16 @@ body.walking #info { display: none; }
   #walkBar { left: 8px; right: 8px; transform: none; font-size: 12px; bottom: calc(8px + env(safe-area-inset-bottom)); }
   #walkBar span { flex: 1; }
 }
+
+/* Film mode */
+#cine { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
+body.cine #hud, body.cine #info, body.cine #editor, body.cine #walkBar, body.cine #labels { display: none !important; }
+#cineBar { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); padding: 8px; display: flex; gap: 6px; z-index: 6; opacity: .85; }
+#cineBar[hidden] { display: none; }
+#exportBox { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(8, 6, 10, .82); }
+#exportBox[hidden] { display: none; }
+#exportBox .panel { position: static; width: min(380px, calc(100vw - 32px)); padding: 18px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+#exportBox b { color: var(--gold); font-size: 16px; }
+#exportBox small { color: var(--muted); }
+#exportBox .track { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+#exportFill { display: block; height: 100%; width: 0; background: var(--gold-fill); }

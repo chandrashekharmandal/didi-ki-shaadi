@@ -14,6 +14,7 @@ An interactive 3D model of the outdoor wedding venue (140 × 200 ft), fitted to 
 - **👥 People** on/off, day/night lighting, four dance-floor styles.
 - **Map-style navigation** — drag to move across the site, pinch or scroll to zoom, two fingers (or right-drag / Shift+drag) to rotate and tilt.
 - **🚶 Stand here** — tap any spot (or double-tap the map) to see the venue from eye level there; drag to look around, tap to walk, pinch or scroll to zoom.
+- **🎬 Play film** — an 85-second cinematic tour of every zone (aerials, a walk through the entrance tunnel, the runway and stage with petal shower and cold-pyro fountains, DJ floor, buffet, dining pandal, fireworks finale). **Save as video** renders it frame by frame to a 1080p H.264 MP4 in the browser (Chrome, Edge or a recent Safari).
 - Six preset views (aerial, stage, dining, DJ, buffet, night aerial), day/night lighting, PNG export.
 - **✏️ Edit layout** — tap/click an item to select it, drag to move, change size / rows / names in the panel, add new items (tables, counters, tents, urns, trees, lamps, zones, labels…), duplicate, delete, undo.
 - Edits are saved in your browser. **Share link** copies a URL that contains your layout, so others see exactly your version. **Export / Import** save it as a `.json` file.

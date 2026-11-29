@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 /* =====================================================================
@@ -51,6 +52,19 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(W(), H()), 0.15, 0.55, 0.88);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// film look (vignette, gentle contrast, warm grade, grain) — only on while the film plays or exports
+const cinePass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 p = vUv - .5;
+      c.rgb *= mix(1., smoothstep(.9, .3, length(p * vec2(1., .8))), .5);
+      c.rgb = mix(c.rgb, c.rgb * c.rgb * (3. - 2. * c.rgb), .3);
+      c.rgb *= vec3(1.04, 1., .94);
+      float n = fract(sin(dot(vUv * vec2(1920., 1080.) + fract(time) * 61., vec2(12.9898, 78.233))) * 43758.5453);
+      c.rgb += (n - .5) * .03; gl_FragColor = c; }`
+});
+cinePass.enabled = false; composer.addPass(cinePass);
 
 /* ---------- utilities ---------- */
 let seed = 1;
@@ -76,13 +90,16 @@ const uCyl = new THREE.CylinderGeometry(1, 1, 1, 18).translate(0, .5, 0);
 const uSph = new THREE.SphereGeometry(1, 14, 10);
 const uPerson = new THREE.CylinderGeometry(.62, 1, 1, 12).translate(0, .5, 0);
 const uSpark = new THREE.OctahedronGeometry(1, 0);
-const SHARED = new Set([uBox, uCyl, uSph, uPerson, uSpark]);
+const lathe = pts => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 16);
+const uWoman = lathe([[.001, 0], [1, 0], [.97, .05], [.8, .3], [.6, .5], [.46, .62], [.5, .7], [.62, .8], [.67, .87], [.52, .93], [.2, .97], [.16, 1]]);
+const uMan = lathe([[.001, 0], [.64, 0], [.64, .04], [.6, .4], [.58, .56], [.62, .7], [.74, .83], [.77, .9], [.56, .95], [.2, .98], [.16, 1]]);
+const SHARED = new Set([uBox, uCyl, uSph, uPerson, uSpark, uWoman, uMan]);
 const FAB = { red: glow(0xb81422, 0x8a0e1a, 0, .6, { roughness: .9, side: THREE.DoubleSide }) };
 const BATCHES = [
   ['floor', uBox, M.white, false], ['box', uBox, M.white, true], ['ivory', uBox, M.ivory, true], ['goldBox', uBox, M.gold, true],
   ['darkBox', uBox, M.dark, true], ['tile', uBox, M.gloss, false], ['cyl', uCyl, M.white, true], ['goldCyl', uCyl, M.gold, true],
   ['darkCyl', uCyl, M.dark, true], ['silverCyl', uCyl, M.silver, true], ['trunk', uCyl, M.trunk, true], ['sph', uSph, M.white, true],
-  ['bulb', uSph, M.bulb, false], ['person', uPerson, M.white, true], ['head', uSph, M.white, true], ['fairy', uSph, M.fairy, false],
+  ['bulb', uSph, M.bulb, false], ['personF', uWoman, M.white, true], ['personM', uMan, M.white, true], ['head', uSph, M.white, true], ['fairy', uSph, M.fairy, false],
   ['redBox', uBox, M.red, true], ['redCyl', uCyl, M.red, true], ['spark', uSpark, M.bulb, false],
 ];
 let cur = null, B = null, S = null, RIB = null;
@@ -103,7 +120,7 @@ function endBuild() {
       if (colored) im.setColorAt(i, col.set(it[7] ?? 0xffffff));
     });
     im.castShadow = b.cast; im.receiveShadow = true; im.frustumCulled = false; im.userData.k = k;
-    if (k === 'person' || k === 'head') { im.userData.people = true; im.visible = peopleOn; }
+    if (k === 'personF' || k === 'personM' || k === 'head') { im.userData.people = true; im.visible = peopleOn; }
     if (k === 'pool') { im.userData.night = true; im.visible = night; im.raycast = () => {}; im.renderOrder = 2; im.receiveShadow = false; }
     cur.add(im);
   }
@@ -155,14 +172,18 @@ const WALL = [0xf7c5cc, 0xf4a6b5, 0xfdf6ec, 0xffffff, 0xf8d7da, 0xe9b1bc, 0x9cc0
 const MARIGOLD = [0xff9800, 0xffb300, 0xffc107];
 const OUTFITS = [0xc2185b, 0xe91e63, 0xff8f00, 0xffc107, 0x8e24aa, 0x00897b, 0x1e88e5, 0xf5ecd7, 0x6d4c41, 0xc62828, 0x283593, 0x2e7d32, 0xf48fb1, 0xd4af37, 0x37474f];
 const SKIN = [0x8d5524, 0xa0693d, 0xc68642, 0xb07a4f, 0x7a4a2a];
-function person(x, z, c = pick(OUTFITS), h = rr(5.1, 5.9), y = 0) {
-  put('person', x, y, z, 0, .72, h - .95, .58, c);
+function person(x, z, c, h, y = 0) {
+  const fem = c === undefined ? rand() < .5 : c === 0xb71c1c;
+  c ??= pick(OUTFITS); h ??= fem ? rr(5.0, 5.6) : rr(5.4, 6.0);
+  if (fem) put('personF', x, y, z, rand() * 6.28, .95, h - .95, .8, c); else put('personM', x, y, z, 0, 1, h - .95, .64, c);
   put('head', x, y + h - .47, z, 0, .4, .48, .4, pick(SKIN));
   put('head', x, y + h - .32, z + .06, 0, .41, .3, .41, 0x1d1410);
+  if (fem) put('head', x, y + h - .5, z + .42, 0, .2, .22, .2, 0x1d1410);       // hair bun
   S.people++;
 }
 function seated(x, z) {
-  put('person', x, 1.55, z, 0, .7, 2.5, .56, pick(OUTFITS));
+  const fem = rand() < .5;
+  put(fem ? 'personF' : 'personM', x, 1.55, z, 0, fem ? .78 : .9, 2.5, fem ? .7 : .62, pick(OUTFITS));
   put('head', x, 4.5, z, 0, .4, .47, .4, pick(SKIN));
   put('head', x, 4.64, z + .06, 0, .41, .3, .41, 0x1d1410);
   S.people++;
@@ -336,8 +357,8 @@ function diningChair(x, z, ry) {
 function table4(cx, cz, occupancy = .55) {
   put('ivory', cx, .15, cz, 0, 3.8, 2.35, 3.8);
   put('box', cx, 2.5, cz, 0, 3.95, .06, 1.1, pandalOn ? 0xb3121f : 0xf2b8c0);
-  put('goldCyl', cx, 2.56, cz, 0, .3, 1, .3);
-  flowers(cx, 3.8, cz, .5, 6, FLOWERS, .28);
+  put('goldCyl', cx, 2.56, cz, 0, .2, 1.1, .2); put('goldCyl', cx, 2.56, cz, 0, .34, .12, .34);
+  flowers(cx, 3.85, cz, .62, 16, pandalOn ? ROSES : FLOWERS, .2);
   put('bulb', cx + 1.1, 2.56, cz + 1.1, 0, .12, .26, .12); put('bulb', cx - 1.1, 2.56, cz - 1.1, 0, .12, .26, .12);
   for (const [dx, dz, ry] of [[0, 2.75, Math.PI], [0, -2.75, 0], [2.75, 0, -Math.PI / 2], [-2.75, 0, Math.PI / 2]]) {
     diningChair(cx + dx, cz + dz, ry);
@@ -912,8 +933,9 @@ function refreshLists() {
 }
 
 /* ============ stats ============ */
+let STAT = { tables: 0, seats: 0, chairs: 0, standing: 0, counters: 0, people: 0 };
 function refreshStats() {
-  const t = { tables: 0, seats: 0, chairs: 0, standing: 0, counters: 0, people: 0 };
+  const t = STAT = { tables: 0, seats: 0, chairs: 0, standing: 0, counters: 0, people: 0 };
   for (const r of items.values()) for (const k in t) t[k] += r.stats[k];
   const rows = [
     ['Dining tables (4 seats each)', `${t.tables} → ${t.seats} seats`],
@@ -984,6 +1006,7 @@ const VIEWS = {
 let tween = null;
 function flyTo(p, t, dur = 1500) { tween = { t0: performance.now(), dur, p0: camera.position.clone(), q0: controls.target.clone(), p1: p, t1: t }; }
 function go(name) {
+  if (tour) stopTour();
   if (walk || walkPick) exitWalk(false);
   const v = VIEWS[name];
   if (v.night !== undefined) setNight(v.night);
@@ -1281,7 +1304,7 @@ const endPress = e => {
   if (!press || press.id !== e.pointerId) return;
   const tapped = e.type === 'pointerup' && !press.moved && performance.now() - press.t < 500;
   press = null;
-  if (!tapped || editing || e.target !== renderer.domElement) return;
+  if (!tapped || editing || tour || exporting || e.target !== renderer.domElement) return;
   if (walk || walkPick) { const pt = standPoint(e); if (pt) walk ? walkTo(pt) : enterWalk(pt); return; }
   const now = performance.now();                                 // double-tap the map = stand there
   if (lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) { lastTap = null; const pt = standPoint(e); if (pt) enterWalk(pt); }
@@ -1298,6 +1321,251 @@ addEventListener('keydown', e => {
   else if (k === 'arrowleft') walk.yaw += .2; else if (k === 'arrowright') walk.yaw -= .2; else return;
   e.preventDefault();
 });
+
+/* ============ celebration effects used by the film: petal shower, cold pyro, fireworks ============ */
+const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const FX = (() => {
+  const stageG = new THREE.Group(); scene.add(stageG);
+  const NP = 520, petals = new THREE.InstancedMesh(new THREE.PlaneGeometry(.42, .3), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), NP);
+  const pc = new THREE.Color(), PCOL = [0xc2182b, 0xe23a4e, 0xf7a8b5, 0xfff3ee, 0xb3121f];
+  for (let i = 0; i < NP; i++) petals.setColorAt(i, pc.set(PCOL[i % 5]).multiplyScalar(.85));
+  petals.frustumCulled = false; petals.visible = false; petals.raycast = () => {}; stageG.add(petals);
+  const NF = 8, PER = 110, pyroGeo = new THREE.BufferGeometry();
+  pyroGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NF * PER * 3), 3));
+  const pyro = new THREE.Points(pyroGeo, new THREE.PointsMaterial({ map: poolTex, size: .55, color: new THREE.Color(0xfff0c8).multiplyScalar(2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  pyro.frustumCulled = false; pyro.visible = false; pyro.raycast = () => {}; stageG.add(pyro);
+  const NB = 11, NPB = 230, fwGeo = new THREE.BufferGeometry();
+  fwGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NB * NPB * 3), 3));
+  fwGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(NB * NPB * 3), 3));
+  const fw = new THREE.Points(fwGeo, new THREE.PointsMaterial({ map: poolTex, size: 9, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
+  fw.frustumCulled = false; fw.visible = false; fw.raycast = () => {}; scene.add(fw);
+  const FCOL = [[1, .8, .35], [1, .25, .3], [1, .55, .75], [1, 1, .9], [.5, 1, .6], [.6, .7, 1]], o = new THREE.Object3D();
+  return {
+    // f.petals: 0..1 density · f.pyro(k): seconds since fountain k lit (<0 = off) · f.fireworks: seconds since the finale began (<0 = off)
+    update(t, f) {
+      const st = [...items.values()].find(r => r.data.type === 'stage');
+      if (st) { stageG.position.copy(st.group.position); stageG.rotation.copy(st.group.rotation); }
+      petals.visible = !!st && f.petals > 0;
+      if (petals.visible) {
+        const n = Math.floor(NP * f.petals); petals.count = n;
+        for (let i = 0; i < n; i++) {
+          const sp = 2.6 + hash(i) * 2.2, y = 23 - ((t * sp + hash(i + .5) * 23) % 23);
+          o.position.set(-12 + hash(i * 3.1) * 30 + Math.sin(t * .9 + i) * .8, y, -15 + hash(i * 7.7) * 30 + Math.cos(t * .7 + i * 1.3) * .8);
+          o.rotation.set(t * (1 + hash(i * 1.7) * 2) + i, t * .8 + i * 2, i);
+          o.updateMatrix(); petals.setMatrixAt(i, o.matrix);
+        }
+        petals.instanceMatrix.needsUpdate = true;
+      }
+      pyro.visible = !!st && !!f.pyro;
+      if (pyro.visible) {
+        const a = pyroGeo.attributes.position;
+        for (let k = 0; k < NF; k++) {
+          const lit = f.pyro(k), bx = 12 + Math.floor(k / 2) * 8, bz = (k % 2 ? 1 : -1) * 5.9;
+          for (let j = 0; j < PER; j++) {
+            const id = k * PER + j, L = .75 + hash(id) * .5, born = hash(id * 2.3) * L;
+            if (lit < born) { a.setXYZ(id, 0, -50, 0); continue; }
+            const age = (lit - born) % L, vx = (hash(id * 5.1) - .5) * 5, vz = (hash(id * 9.3) - .5) * 5, vy = 15 + hash(id * 3.7) * 9;
+            a.setXYZ(id, bx + vx * age, 1.2 + vy * age - 11 * age * age, bz + vz * age);
+          }
+        }
+        a.needsUpdate = true;
+      }
+      fw.visible = f.fireworks >= 0;
+      if (fw.visible) {
+        const a = fwGeo.attributes.position, c = fwGeo.attributes.color;
+        for (let b = 0; b < NB; b++) {
+          const age = f.fireworks - (1.2 + b * .7), col = FCOL[b % 6];
+          const cx = -110 + hash(b * 4.1) * 220, cy = 72 + hash(b * 6.3) * 58, cz = -(215 + hash(b * 8.9) * 75);
+          for (let j = 0; j < NPB; j++) {
+            const id = b * NPB + j;
+            if (age < 0 || age > 2.6) { a.setXYZ(id, 0, -500, 0); c.setXYZ(id, 0, 0, 0); continue; }
+            const th = hash(id * 1.3) * 6.283, ph = Math.acos(2 * hash(id * 2.9) - 1), sp = (j % 3 ? 40 : 22) + hash(id * 4.7) * 22, k = (1 - Math.exp(-2 * age)) / 2;
+            a.setXYZ(id, cx + Math.sin(ph) * Math.cos(th) * sp * k, cy + Math.cos(ph) * sp * k - 7 * age * age, cz + Math.sin(ph) * Math.sin(th) * sp * k);
+            const fade = Math.max(0, 1 - age / 2.6) ** 1.5 * 3.4 * (.7 + .3 * Math.sin(age * 30 + j));
+            c.setXYZ(id, col[0] * fade, col[1] * fade, col[2] * fade);
+          }
+        }
+        a.needsUpdate = true; c.needsUpdate = true;
+      }
+    },
+    off() { petals.visible = pyro.visible = fw.visible = false; }
+  };
+})();
+
+/* ============ the film: a cinematic tour of every zone ============
+   Shot list follows how wedding films cover a venue: establishing aerials, a gimbal walk
+   through the entrance, wide / medium / tight on the stage, then décor details and a pull-back.
+   Coordinates are [x, height, depth-from-front]. `on` ties a shot to an item, so it follows if that zone is moved. */
+const ANCHOR = { gate: [0, 0], stage: [-56, 58], standing: [4.5, 59], dj: [-58, 87.5], dining: [0, 135] };
+const SHOTS = [
+  { dur: 6, night: false, fov: 38, pos: [[150, 180, -75], [112, 160, -55]], look: [[0, 0, 96], [0, 0, 100]], card: 'title' },
+  { dur: 7, night: true, fov: 40, pos: [[-125, 105, -95], [-78, 62, -52]], look: [[0, 6, 92], [-6, 8, 88]], cap: ['The venue by night', '140 × 200 ft · five zones'] },
+  { dur: 8, night: true, fov: 62, on: 'gate', pos: [[-1.5, 7, -38], [-2.3, 6.9, -6], [-2.4, 6.9, 27]], look: [[0, 11, 0], [0, 8, 30], [3, 7.5, 62]], cap: ['Entrance', 'Red tunnel under a ceiling of lights'] },
+  { dur: 6, night: true, fov: 50, on: 'standing', pos: [[34, 6.5, 17], [27, 24, 10]], look: [[-12, 11, 58], [-16, 9, 58]], cap: ['Varmala ceremony', () => `${STAT.chairs} seats · ≈${STAT.standing} standing`] },
+  { dur: 8, night: true, fov: 58, on: 'stage', pos: [[-8, 6.8, 58], [-41, 7.2, 58]], look: [[-58, 9.5, 58], [-58, 10, 58]], fx: { pyroSeq: true }, cap: ['Bridal runway', 'Canopy of fairy lights · cold-pyro fountains'] },
+  { dur: 7, night: true, fov: 42, on: 'stage', pos: [[-40, 8.2, 47], [-36, 8, 58], [-40, 8.6, 69]], look: [[-57, 8.6, 58], [-57, 8.6, 58]], fx: { petals: true, pyro: true }, cap: ['Varmala stage', '24 × 16 ft · red velvet behind gold jali arches'] },
+  { dur: 6, night: true, fov: 62, on: 'stage', pos: [[-57, 10.3, 58], [-60, 12.2, 58]], look: [[-10, 5, 58], [-12, 6.5, 58]], fx: { petals: true, pyro: true }, cap: ['From the stage', 'What the couple will see'] },
+  { dur: 7, night: true, fov: 50, on: 'dj', pos: [[-41, 6.6, 77], [-36, 8.5, 88], [-42, 10, 98.5]], look: [[-58, 3, 87.5], [-58, 3.5, 87.5]], cap: ['DJ & dance floor', 'LED floor · moving heads · two screens'] },
+  { dur: 7, night: true, fov: 55, pos: [[28, 6.5, 43], [37, 6.7, 86]], look: [[56, 4.2, 50], [47, 5, 93]], cap: ['Buffet & live counters', () => `${STAT.counters} stations in a U · service lane behind`] },
+  { dur: 9, night: true, fov: 60, on: 'dining', pos: [[-16.1, 6.4, 95], [-16.1, 6.7, 152]], look: [[-13, 8, 140], [-9, 8, 195]], cap: ['Dining pandal', () => `${STAT.tables} tables · ${STAT.seats} seats under red drapes`] },
+  { dur: 4.5, night: true, fov: 44, on: 'dining', pos: [[-30.4, 5.6, 102.5], [-30.4, 5.2, 112.5]], look: [[-33.2, 7.6, 123.3], [-33.6, 7.9, 123.3]], cap: ['Chandeliers & centrepieces', 'Tables for four with candles and a red runner'] },
+  { dur: 9.5, night: true, fov: 48, pos: [[18, 24, 18], [42, 62, -55], [60, 95, -120]], look: [[0, 16, 100], [0, 38, 130], [0, 45, 140]], fx: { fireworks: true }, card: 'end' },
+];
+const TOUR_LEN = SHOTS.reduce((s, x) => s + x.dur, 0);
+let film = null, tour = null, exporting = false;
+
+function filmBegin() {
+  let t0 = 0;
+  const shots = SHOTS.map((s, i) => {
+    const rec = s.on && [...items.values()].find(r => r.data.type === s.on), a = s.on ? ANCHOR[s.on] : null;
+    if (rec) rec.group.updateMatrixWorld(true);
+    const conv = ([x, y, d]) => { const v = new THREE.Vector3(x, y, -d); return rec ? rec.group.localToWorld(v.set(x - a[0], y, -(d - a[1]))) : v; };
+    const out = { ...s, i, t0, cp: new THREE.CatmullRomCurve3(s.pos.map(conv)), cl: new THREE.CatmullRomCurve3(s.look.map(conv)) };
+    t0 += s.dur; return out;
+  });
+  film = { shots, keep: { night, p: camera.position.clone(), t: controls.target.clone(), fov: camera.fov, q: camera.quaternion.clone() } };
+  controls.enabled = false; cinePass.enabled = true; tween = null;
+}
+function filmEnd() {
+  if (!film) return;
+  const k = film.keep; film = null;
+  FX.off(); cinePass.enabled = false;
+  setNight(k.night);
+  camera.position.copy(k.p); camera.quaternion.copy(k.q); controls.target.copy(k.t); camera.fov = k.fov; camera.aspect = W() / H(); camera.updateProjectionMatrix();
+  controls.enabled = !walk;
+}
+const shotAt = t => { const s = film.shots; for (let i = s.length - 1; i >= 0; i--) if (t >= s[i].t0) return s[i]; return s[0]; };
+function tourApply(t) {
+  const s = shotAt(t), ts = t - s.t0, u = Math.min(1, ts / s.dur), e = u * u * (3 - 2 * u) * .35 + u * .65;
+  if (night !== s.night) setNight(s.night);
+  camera.position.copy(s.cp.getPoint(e));
+  const fov = camera.aspect >= 1 ? s.fov : Math.min(82, s.fov * 1.45);
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  camera.lookAt(s.cl.getPoint(e));
+  animate(t);
+  const fx = s.fx || {};
+  FX.update(t, {
+    petals: fx.petals ? Math.min(1, .25 + ts / 3) : 0,
+    pyro: fx.pyroSeq ? k => ts - (1.6 + Math.floor(k / 2) * 1.25) : fx.pyro ? () => ts + 10 : null,
+    fireworks: fx.fireworks ? ts : -1,
+  });
+  renderer.toneMappingExposure = s.night ? .78 : .85; bloom.strength = s.night ? .42 : .12; bloom.threshold = s.night ? .86 : .9;
+  cinePass.uniforms.time.value = t;
+}
+// Letterbox, captions, title cards and fades — drawn over the live view and burnt into exported frames.
+function drawCine(g, w, h, t, clear) {
+  if (clear) g.clearRect(0, 0, w, h);
+  const s = shotAt(t), ts = t - s.t0, land = w >= h, u = Math.min(w, h) / 1080 * (land ? 1 : 1.5), last = s.i === film.shots.length - 1;
+  const bar = land ? Math.max(0, (h - w / 2.39) / 2) : 0;
+  const dip = 1 - Math.max(0, Math.min(1, ts / (s.i === 0 ? 1.2 : .3), (s.dur - ts) / (last ? 1.8 : .3)));
+  const ca = Math.max(0, Math.min(1, (ts - .5) / .6, (s.dur - .5 - ts) / .5));
+  g.save(); g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 14 * u; g.textBaseline = 'alphabetic';
+  if (s.cap && ca > 0) {
+    const x = w * .06, y = h - bar - 78 * u, sub = typeof s.cap[1] === 'function' ? s.cap[1]() : s.cap[1];
+    g.globalAlpha = ca; g.textAlign = 'left';
+    g.fillStyle = '#e8c36a'; g.fillRect(x, y - 62 * u, 54 * u, 3 * u);
+    g.font = `600 ${52 * u}px Georgia, "Times New Roman", serif`; g.fillStyle = '#fff'; g.fillText(s.cap[0], x, y - 10 * u);
+    g.font = `${29 * u}px -apple-system, "Segoe UI", Roboto, sans-serif`; g.fillStyle = 'rgba(255,255,255,.9)'; g.fillText(sub, x, y + 32 * u);
+  }
+  if (s.card) {
+    const a = s.card === 'title' ? Math.max(0, Math.min(1, (ts - .8) / .8, (s.dur - .6 - ts) / .6)) : Math.max(0, Math.min(1, (ts - 4.2) / 1.2));
+    g.globalAlpha = a; g.textAlign = 'center';
+    const cy = h * (s.card === 'title' ? .47 : .44);
+    { const gr = g.createRadialGradient(w / 2, cy, 0, w / 2, cy, 560 * u); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.save(); g.shadowBlur = 0; g.fillStyle = gr; g.fillRect(0, 0, w, h); g.restore(); }
+    if (s.card === 'end') { g.font = `600 ${62 * u}px "Kohinoor Devanagari", "Noto Sans Devanagari", serif`; g.fillStyle = '#fff'; g.fillText('शुभ विवाह', w / 2, cy - 92 * u); }
+    g.font = `italic 600 ${112 * u}px Georgia, "Times New Roman", serif`; g.fillStyle = '#f0cf7e'; g.fillText('Didi Ki Shaadi', w / 2, cy + 20 * u);
+    g.fillStyle = '#e8c36a'; g.fillRect(w / 2 - 60 * u, cy + 52 * u, 120 * u, 3 * u);
+    g.font = `${26 * u}px -apple-system, "Segoe UI", Roboto, sans-serif`; g.fillStyle = 'rgba(255,255,255,.92)';
+    try { g.letterSpacing = `${6 * u}px`; } catch {}
+    g.fillText(s.card === 'title' ? 'A WALK THROUGH THE VENUE' : 'WE CAN’T WAIT TO CELEBRATE WITH YOU', w / 2, cy + 104 * u);
+    try { g.letterSpacing = '0px'; } catch {}
+  }
+  g.restore();
+  if (dip > 0) { g.fillStyle = `rgba(0,0,0,${dip})`; g.fillRect(0, 0, w, h); }
+  if (bar) { g.fillStyle = '#000'; g.fillRect(0, 0, w, bar); g.fillRect(0, h - bar, w, bar); }
+}
+const cineCanvas = $('#cine'), cineCtx = cineCanvas.getContext('2d');
+function startTour() {
+  if (exporting) return;
+  if (walk || walkPick) exitWalk(false);
+  if (editing) setEditing(false);
+  if (tour) stopTour();
+  filmBegin();
+  const pr = Math.min(devicePixelRatio, 2); cineCanvas.width = W() * pr; cineCanvas.height = H() * pr;
+  tour = { t0: performance.now() };
+  document.body.classList.add('cine'); $('#cineBar').hidden = false;
+}
+function stopTour() {
+  if (!tour) return;
+  tour = null; filmEnd();
+  cineCtx.clearRect(0, 0, cineCanvas.width, cineCanvas.height);
+  document.body.classList.remove('cine'); $('#cineBar').hidden = true;
+}
+const tick = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+// Renders the film frame by frame (not in real time) and encodes it to an H.264 MP4 in the browser.
+async function exportVideo({ w = SMALL || COARSE ? 1280 : 1920, h = SMALL || COARSE ? 720 : 1080, fps = 30, bitrate = 9e6, download = true, onProgress } = {}) {
+  if (exporting) return null;
+  if (!('VideoEncoder' in window)) { toast('This browser cannot save video — use Chrome, Edge or a recent Safari'); return null; }
+  if (tour) stopTour();
+  if (walk || walkPick) exitWalk(false);
+  if (editing) setEditing(false);
+  const box = $('#exportBox'), pct = $('#exportPct'), fill = $('#exportFill');
+  let cancelled = false, blob = null; $('#exportCancel').onclick = () => { cancelled = true; };
+  box.hidden = false; pct.textContent = 'Preparing…'; fill.style.width = '0%';
+  const pr = renderer.getPixelRatio();
+  exporting = true;
+  try {
+    const { Muxer, ArrayBufferTarget } = await import('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs');
+    const cfg = { codec: 'avc1.640028', width: w, height: h, bitrate, framerate: fps };
+    if (!(await VideoEncoder.isConfigSupported(cfg)).supported) { cfg.codec = 'avc1.42E028'; if (!(await VideoEncoder.isConfigSupported(cfg)).supported) throw new Error('H.264 encoding is not available here'); }
+    const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: w, height: h }, fastStart: 'in-memory' });
+    let err = null;
+    const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { err = e; } });
+    enc.configure(cfg);
+    filmBegin();
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false); composer.setPixelRatio(1); composer.setSize(w, h);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    const g = out.getContext('2d'), total = Math.ceil(TOUR_LEN * fps);
+    for (let i = 0; i < total && !cancelled; i++) {
+      if (err) throw err;
+      const t = i / fps;
+      tourApply(t); composer.render();
+      g.drawImage(renderer.domElement, 0, 0, w, h); drawCine(g, w, h, t, false);
+      const frame = new VideoFrame(out, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      enc.encode(frame, { keyFrame: i % (fps * 2) === 0 }); frame.close();
+      if (i % 2 === 0 || enc.encodeQueueSize > 5) {
+        do await tick(); while (enc.encodeQueueSize > 5 && !err);
+        const p = (i + 1) / total; pct.textContent = `${Math.round(p * 100)}% · frame ${i + 1} of ${total}`; fill.style.width = `${p * 100}%`; onProgress?.(p);
+      }
+    }
+    if (!cancelled) { await enc.flush(); if (err) throw err; muxer.finalize(); blob = new Blob([muxer.target.buffer], { type: 'video/mp4' }); }
+    enc.close();
+  } catch (e) { console.error(e); toast('Could not save the video: ' + (e.message || e)); }
+  finally {
+    renderer.setPixelRatio(pr); renderer.setSize(W(), H()); composer.setPixelRatio(pr); composer.setSize(W(), H());
+    filmEnd(); exporting = false; box.hidden = true;
+  }
+  if (blob && download) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'didi-ki-shaadi-film.mp4'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast(`Film saved · ${(blob.size / 1048576).toFixed(0)} MB`);
+  }
+  return blob;
+}
+// One composed frame of the film as a JPEG data URL (used for posters and checks).
+function filmStill(t, w = 1280, h = 720) {
+  const pr = renderer.getPixelRatio(); exporting = true; filmBegin();
+  renderer.setPixelRatio(1); renderer.setSize(w, h, false); composer.setPixelRatio(1); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const out = document.createElement('canvas'); out.width = w; out.height = h; const g = out.getContext('2d');
+  tourApply(t); composer.render(); g.drawImage(renderer.domElement, 0, 0, w, h); drawCine(g, w, h, t, false);
+  renderer.setPixelRatio(pr); renderer.setSize(W(), H()); composer.setPixelRatio(pr); composer.setSize(W(), H());
+  filmEnd(); exporting = false;
+  return out.toDataURL('image/jpeg', .88);
+}
+$('#film').onclick = startTour;
+$('#cineStop').onclick = stopTour;
+$('#cineSave').onclick = () => exportVideo();
+addEventListener('keydown', e => { if (e.key === 'Escape' && tour) stopTour(); });
 
 /* ============ UI wiring ============ */
 let toastTimer;
@@ -1383,7 +1651,18 @@ applyLabelVisibility();
 
 const clock = new THREE.Clock(), camDist = new THREE.Vector3();
 let ledT = 0;
+function animate(t) {
+  if (night && Math.abs(t - ledT) > .09) { ledT = t; drawLedFloor(t); }
+  if (night) for (const b of beams) { const p = b.userData.phase; b.rotation.set(b.userData.dir * (.35 + .25 * Math.sin(t * 1.3 + p)), 0, .45 * Math.sin(t * .9 + p * 1.7)); }
+}
 function loop() {
+  requestAnimationFrame(loop);
+  if (exporting) return;
+  if (tour) {
+    const tt = (performance.now() - tour.t0) / 1000;
+    if (tt < TOUR_LEN) { tourApply(tt); composer.render(); drawCine(cineCtx, cineCanvas.width, cineCanvas.height, tt, true); return; }
+    stopTour(); toast('That was the film — “Play film”, then “Save as video” to keep it');
+  }
   const t = clock.getElapsedTime();
   if (tween) {
     const k = Math.min(1, (performance.now() - tween.t0) / tween.dur), e = ease(k);
@@ -1396,8 +1675,7 @@ function loop() {
     if (!tween) camera.quaternion.copy(walkQuat());
     if (Math.abs(camera.fov - walk.fov) > .05) { camera.fov += (walk.fov - camera.fov) * .2; camera.updateProjectionMatrix(); }
   }
-  if (night && t - ledT > .09) { ledT = t; drawLedFloor(t); }
-  if (night) for (const b of beams) { const p = b.userData.phase; b.rotation.set(b.userData.dir * (.35 + .25 * Math.sin(t * 1.3 + p)), 0, .45 * Math.sin(t * .9 + p * 1.7)); }
+  animate(t);
   if (controls.enabled) {
     controls.update();
     const tx = clamp(controls.target.x, -170, 170), tz = clamp(controls.target.z, -320, 120);   // keep the site in reach
@@ -1409,8 +1687,7 @@ function loop() {
   }
   composer.render();
   if (labelsOn) labelRenderer.render(scene, camera);
-  requestAnimationFrame(loop);
 }
 loop();
 const ld = $('#loading'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 700);
-window.__venue = { go, setNight, enterWalk, exitWalk, get walk() { return walk; }, camera, controls, setPandal, setPeople, select, addItem, items, encodeLayout, get layout() { return layout; }, setEditing };
+window.__venue = { go, setNight, filmStill, startTour, stopTour, exportVideo, TOUR_LEN, enterWalk, exitWalk, get walk() { return walk; }, camera, controls, setPandal, setPeople, select, addItem, items, encodeLayout, get layout() { return layout; }, setEditing };

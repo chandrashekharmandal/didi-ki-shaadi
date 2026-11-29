@@ -39,6 +39,7 @@
     </nav>
     <div class="row">
       <button id="edit">✏️ Edit layout</button>
+      <button id="film">🎬 Play film</button>
       <button id="stand">🚶 Stand here</button>
       <button id="mode">🌙 Night</button>
       <button id="pandal" class="on">🎪 Pandal</button>
@@ -79,6 +80,7 @@
     <h3>Tips</h3>
     <ul>
       <li>Moves like a map: drag to move around · pinch or scroll to zoom · two fingers (or right-drag / Shift+drag) to rotate and tilt.</li>
+      <li><b>Play film</b> runs a 1½-minute cinematic tour of every zone; <b>Save as video</b> exports it as an MP4.</li>
       <li><b>Stand here</b> (or double-tap any spot) shows the venue from eye level at that point.</li>
       <li>Your edits save in this browser. Use <b>Share link</b> to send your version to someone else.</li>
     </ul>
@@ -89,6 +91,21 @@
   <span><b>Standing view</b> · drag to look around · tap a spot to walk there</span>
   <button id="walkFwd">⬆ Step</button>
   <button id="walkExit" class="on">✕ Map view</button>
+</div>
+
+<canvas id="cine"></canvas>
+<div class="panel" id="cineBar" hidden>
+  <button id="cineSave">⬇ Save as video</button>
+  <button id="cineStop" class="on">✕ Stop</button>
+</div>
+<div id="exportBox" hidden>
+  <div class="panel">
+    <b>Rendering the film…</b>
+    <div class="track"><i id="exportFill"></i></div>
+    <span id="exportPct">0%</span>
+    <small>Keep this tab open. A 1½-minute film takes a few minutes.</small>
+    <button id="exportCancel">Cancel</button>
+  </div>
 </div>
 
 <div id="toast" role="status"></div>
