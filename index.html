@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2b2118">
+<meta name="description" content="Interactive 3D layout of the Didi Ki Shaadi outdoor wedding venue — varmala stage, dining, buffet and DJ zones, with an editor to rearrange the space.">
+<title>Didi Ki Shaadi Venue</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💐</text></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="labels"></div>
+<div id="loading">Laying out the venue…</div>
+
+<header class="panel" id="hud">
+  <div class="top">
+    <div>
+      <div class="kicker">Luxury outdoor venue · 3D layout · 1 unit = 1 ft</div>
+      <h1>Didi Ki Shaadi</h1>
+    </div>
+    <button id="hudToggle" aria-label="Show or hide controls">▾</button>
+  </div>
+  <div id="hudBody">
+    <nav id="views">
+      <button data-v="aerial">1 · Aerial</button>
+      <button data-v="stage">2 · Varmala stage</button>
+      <button data-v="dining">3 · Dining</button>
+      <button data-v="dj">4 · DJ & dance</button>
+      <button data-v="buffet">5 · Buffet</button>
+      <button data-v="night">6 · Night aerial</button>
+    </nav>
+    <div class="row">
+      <button id="edit">✏️ Edit layout</button>
+      <button id="mode">🌙 Night</button>
+      <button id="lbl">Labels</button>
+      <button id="snap">📷 Save PNG</button>
+    </div>
+  </div>
+</header>
+
+<aside class="panel" id="editor" hidden>
+  <div class="ed-head"><b>Edit layout</b><span id="saveState"></span><button id="edClose">Done</button></div>
+  <div class="row">
+    <button id="undo">↶ Undo</button>
+    <button id="shareBtn">🔗 Share link</button>
+    <button id="exportBtn">Export</button>
+    <button id="importBtn">Import</button>
+    <button id="resetBtn" class="danger">Reset</button>
+    <input type="file" id="importFile" accept="application/json,.json" hidden>
+  </div>
+  <select id="itemList" aria-label="Select an item"></select>
+  <section id="sel"></section>
+  <h3>Add to venue</h3>
+  <div id="lib" class="lib"></div>
+  <p class="hint">Tap an item to select it, then drag it to move. New items appear in the middle of the view.<span class="keys"> Keys: R rotate · Delete remove · Ctrl/⌘+D duplicate · Ctrl/⌘+Z undo · arrows nudge 1 ft.</span></p>
+</aside>
+
+<details class="panel" id="info">
+  <summary>Zones, capacity & notes</summary>
+  <div class="body">
+    <table id="stats"></table>
+    <h3>Layout basis</h3>
+    <ul>
+      <li>Fitted to the hand-drawn site plan: varmala on the left with a runway into the guests, buffet U (catering · buffet · catering) on the right, 100 × 70 ft food area behind.</li>
+      <li>Depth: 10 ft frontage · 20 ft promenade · 70 ft ceremony · 70 ft dining · 30 ft back strip = 200 ft. Width 140 ft.</li>
+      <li>Emergency route: 20 ft promenade + right-side service lane, exits front and back.</li>
+    </ul>
+    <h3>Tips</h3>
+    <ul>
+      <li>Drag to orbit · scroll / pinch to zoom · right-drag or two-finger drag to pan.</li>
+      <li>Your edits save in this browser. Use <b>Share link</b> to send your version to someone else.</li>
+    </ul>
+  </div>
+</details>
+
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

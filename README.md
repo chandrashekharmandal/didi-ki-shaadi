@@ -1,0 +1,40 @@
+# Didi Ki Shaadi — 3D venue layout
+
+An interactive 3D model of the outdoor wedding venue (140 × 200 ft), fitted to the hand-drawn site plan:
+
+- **Varmala stage** (24 × 16 ft, 4 ft high) on the left with a bridal runway into the guests
+- **100 ceremony chairs** + standing area for ~100 guests
+- **Buffet U-shape** on the right — catering · buffet · catering, with a waiter lane behind
+- **Food area** 100 × 70 ft in 3 sections of square 4-seat tables
+- **DJ & dance floor** 20 × 20 ft, entrance gate, photo booth, kitchen tent
+
+## Using it
+
+- Six preset views (aerial, stage, dining, DJ, buffet, night aerial), day/night lighting, PNG export.
+- **✏️ Edit layout** — tap/click an item to select it, drag to move, change size / rows / names in the panel, add new items (tables, counters, tents, urns, trees, lamps, zones, labels…), duplicate, delete, undo.
+- Edits are saved in your browser. **Share link** copies a URL that contains your layout, so others see exactly your version. **Export / Import** save it as a `.json` file.
+- **Reset** goes back to the original sketch layout.
+
+Works on phones (bottom-sheet editor, touch drag, pinch zoom) and desktops (keys: R rotate, Delete, Ctrl/⌘+D duplicate, Ctrl/⌘+Z undo, arrows nudge).
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` | Page and controls |
+| `style.css` | Layout, including the phone layout |
+| `app.js` | Three.js scene, item types, editor |
+
+No build step. three.js loads from the jsDelivr CDN.
+
+## Run locally
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000.
+
+## Deploy on GitHub Pages
+
+Repository **Settings → Pages → Deploy from a branch → `main` / root**. The site is served at `https://<user>.github.io/<repo>/`.
