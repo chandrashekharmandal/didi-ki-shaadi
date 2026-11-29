@@ -233,17 +233,17 @@ grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping; grassTex.repeat.set(90, 
 const signTex = canvasTex(1024, 256, (g, w, h) => {
   g.fillStyle = '#f7efe0'; g.fillRect(0, 0, w, h); g.strokeStyle = '#c9a24a'; g.lineWidth = 14; g.strokeRect(10, 10, w - 20, h - 20);
   g.textAlign = 'center'; g.fillStyle = '#8b1e2d'; g.font = 'bold 72px "Kohinoor Devanagari", "Noto Sans Devanagari", serif'; g.fillText('शुभ विवाह', w / 2, 105);
-  g.fillStyle = '#9a7425'; g.font = 'italic 64px Georgia, serif'; g.fillText('Didi Ki Shaadi', w / 2, 200);
+  g.fillStyle = '#9a7425'; g.font = 'italic 64px Georgia, serif'; g.fillText('Poonam & Rishi', w / 2, 200);
 });
 const monoTex = canvasTex(1024, 512, (g, w) => {
   g.textAlign = 'center'; g.fillStyle = '#c9a24a'; g.font = 'bold 150px "Kohinoor Devanagari", "Noto Sans Devanagari", serif'; g.fillText('शुभ विवाह', w / 2, 260);
-  g.font = 'italic 70px Georgia, serif'; g.fillText('Didi ♥ Jiju', w / 2, 400);
+  g.font = 'italic 70px Georgia, serif'; g.fillText('Poonam ♥ Rishi', w / 2, 400);
 });
 const ledTex = canvasTex(640, 400, (g, w, h) => {
   const gr = g.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, w / 1.4); gr.addColorStop(0, '#ff4fa3'); gr.addColorStop(.5, '#6a1b9a'); gr.addColorStop(1, '#0d0a2e');
   g.fillStyle = gr; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(255,220,150,${rand() * .6})`; g.beginPath(); g.arc(rand() * w, rand() * h, rand() * 5 + 1, 0, 7); g.fill(); }
-  g.textAlign = 'center'; g.fillStyle = '#ffe9b0'; g.font = 'italic bold 72px Georgia, serif'; g.fillText('Didi Ki Shaadi', w / 2, h / 2 + 10);
+  g.textAlign = 'center'; g.fillStyle = '#ffe9b0'; g.font = 'italic bold 72px Georgia, serif'; g.fillText('Poonam & Rishi', w / 2, h / 2 + 10);
   g.font = '34px sans-serif'; g.fillStyle = '#fff'; g.fillText("LET'S DANCE", w / 2, h / 2 + 70);
 });
 const ledMat = new THREE.MeshBasicMaterial({ map: ledTex, toneMapped: false });
@@ -1473,7 +1473,7 @@ function drawCine(g, w, h, t, clear) {
     const cy = h * (s.card === 'title' ? .47 : .44);
     { const gr = g.createRadialGradient(w / 2, cy, 0, w / 2, cy, 560 * u); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.save(); g.shadowBlur = 0; g.fillStyle = gr; g.fillRect(0, 0, w, h); g.restore(); }
     if (s.card === 'end') { g.font = `600 ${62 * u}px "Kohinoor Devanagari", "Noto Sans Devanagari", serif`; g.fillStyle = '#fff'; g.fillText('शुभ विवाह', w / 2, cy - 92 * u); }
-    g.font = `italic 600 ${112 * u}px Georgia, "Times New Roman", serif`; g.fillStyle = '#f0cf7e'; g.fillText('Didi Ki Shaadi', w / 2, cy + 20 * u);
+    g.font = `italic 600 ${112 * u}px Georgia, "Times New Roman", serif`; g.fillStyle = '#f0cf7e'; g.fillText('Poonam & Rishi', w / 2, cy + 20 * u);
     g.fillStyle = '#e8c36a'; g.fillRect(w / 2 - 60 * u, cy + 52 * u, 120 * u, 3 * u);
     g.font = `${26 * u}px -apple-system, "Segoe UI", Roboto, sans-serif`; g.fillStyle = 'rgba(255,255,255,.92)';
     try { g.letterSpacing = `${6 * u}px`; } catch {}
@@ -1547,7 +1547,7 @@ async function exportVideo({ w = SMALL || COARSE ? 1280 : 1920, h = SMALL || COA
     filmEnd(); exporting = false; box.hidden = true;
   }
   if (blob && download) {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'didi-ki-shaadi-film.mp4'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'poonam-rishi-wedding-film.mp4'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     toast(`Film saved · ${(blob.size / 1048576).toFixed(0)} MB`);
   }
   return blob;
@@ -1592,14 +1592,14 @@ $('#snap').onclick = () => {
   const vis = selBox.visible; selBox.visible = false;
   composer.render();
   const a = document.createElement('a'); a.href = renderer.domElement.toDataURL('image/png');
-  a.download = `didi-ki-shaadi-${document.querySelector('#views .on')?.dataset.v || 'view'}${night ? '-night' : ''}.png`; a.click();
+  a.download = `poonam-rishi-${document.querySelector('#views .on')?.dataset.v || 'view'}${night ? '-night' : ''}.png`; a.click();
   selBox.visible = vis;
 };
 $('#undo').onclick = undo;
 $('#itemList').onchange = e => select(e.target.value || null, true);
 $('#exportBtn').onclick = () => {
-  const blob = new Blob([JSON.stringify({ app: 'didi-ki-shaadi-venue', version: 1, items: JSON.parse(snapshot()) }, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'didi-ki-shaadi-layout.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  const blob = new Blob([JSON.stringify({ app: 'poonam-rishi-venue', version: 1, items: JSON.parse(snapshot()) }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'poonam-rishi-layout.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 $('#importBtn').onclick = () => $('#importFile').click();
 $('#importFile').onchange = async e => {

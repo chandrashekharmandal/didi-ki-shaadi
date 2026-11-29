@@ -1,4 +1,4 @@
-# Didi Ki Shaadi — 3D venue layout
+# Poonam & Rishi — 3D wedding venue layout
 
 An interactive 3D model of the outdoor wedding venue (140 × 200 ft), fitted to the hand-drawn site plan:
 
@@ -24,7 +24,7 @@ Works on phones (bottom-sheet editor, touch drag, pinch zoom) and desktops (keys
 
 ## The film
 
-`film.html` plays a pre-rendered copy of the tour (`didi-ki-shaadi-film.mp4`, 720p, 85 s, no sound). To refresh it after changing the layout, use **Play film → Save as video** on the site and replace the file.
+`film.html` plays a pre-rendered copy of the tour (`poonam-rishi-wedding-film.mp4`, 720p, 85 s, no sound). To refresh it after changing the layout, use **Play film → Save as video** on the site and replace the file.
 
 ## Files
 
